@@ -155,6 +155,9 @@ type UniboxOverview struct {
 	// for display at ScheduledPendingMax.
 	ScheduledPending    int `json:"scheduled_pending"`
 	ScheduledPendingMax int `json:"scheduled_pending_max,omitempty"`
+	// SocialUnread counts social conversations with unread messages. It is
+	// nil without the social add-on, or for a key without [PermReadSocial].
+	SocialUnread *int64 `json:"social_unread,omitempty"`
 
 	// Folders always lists all six canonical folders, zero-filled, in sidebar
 	// order.

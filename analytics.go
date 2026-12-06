@@ -183,6 +183,9 @@ type CampaignAnalytics struct {
 	// opens and clicks. It is best-effort: nil when the breakdown could not be
 	// computed, in which case Summary still stands on its own.
 	Engagement *CampaignEngagement `json:"engagement,omitempty"`
+	// Social is the campaign's social steps over all time. It is nil when the
+	// campaign has run none, or for a key without [PermReadSocial].
+	Social *SocialCampaignStats `json:"social,omitempty"`
 }
 
 // CampaignEngagement is the "where from, on what" view of a campaign's human

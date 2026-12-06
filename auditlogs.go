@@ -79,6 +79,12 @@ const (
 	AuditEntityForm        = "form"
 	AuditEntitySuppression = "suppression"
 
+	// The social add-on: a connected account, the link to a GraphKit
+	// workspace, and a saved LinkedIn lead search.
+	AuditEntitySocialAccount       = "social_account"
+	AuditEntitySocialLink          = "social_link"
+	AuditEntityLinkedInSavedSearch = "linkedin_saved_search"
+
 	// Labels.
 	AuditEntityFolder   = "folder"
 	AuditEntityTag      = "tag"

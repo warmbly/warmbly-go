@@ -123,6 +123,17 @@ const (
 	// mailboxes and editing their DNS. Charging routes also hold the member
 	// to manage_billing. It needs the manage_emails role permission.
 	PermManageStore
+
+	// PermReadSocial grants reading social accounts, their connect sessions
+	// and conversations, and searching LinkedIn for leads. It needs the
+	// manage_emails role permission; search and conversations also follow the
+	// view_contacts and access_unibox permissions.
+	PermReadSocial
+	// PermManageSocial grants connecting, configuring and removing social
+	// accounts, uploading voice notes, importing leads and replying to
+	// conversations. Connecting or removing a seat also holds the member to
+	// manage_billing. It needs the manage_emails role permission.
+	PermManageSocial
 )
 
 // Preset permission masks matching the presets the API advertises.
@@ -130,7 +141,7 @@ const (
 	// PermReadOnly grants every read scope and nothing else.
 	PermReadOnly = PermReadEmails | PermReadCampaigns | PermReadContacts |
 		PermReadUnibox | PermReadAnalytics | PermReadTemplates |
-		PermReadCRM | PermReadAuditLogs | PermReadStore
+		PermReadCRM | PermReadAuditLogs | PermReadStore | PermReadSocial
 
 	// PermFullAccess grants every scope this SDK release knows about. A key
 	// minted with it will not pick up scopes added later.
@@ -140,7 +151,7 @@ const (
 		PermWriteCRM | PermRealtimeSubscribe | PermWebhooks | PermAPIKeys |
 		PermIntegrations | PermWarmupRouting | PermAIAgent | PermAIResearch |
 		PermConnectEmails | PermManageReports | PermImportTools |
-		PermManageStore
+		PermManageStore | PermManageSocial
 
 	// PermAgencyAll is every agency scope. Only an agency API key can hold
 	// these; a workspace key never does.

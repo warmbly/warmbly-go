@@ -68,8 +68,11 @@ type Plan struct {
 	StripePriceIDYearly *string `json:"stripe_price_id_yearly,omitempty"`
 	StripeProductID     *string `json:"stripe_product_id,omitempty"`
 
-	DedicatedWorkers   int  `json:"dedicated_workers"`
-	DailyCampaignLimit *int `json:"daily_campaign_limit,omitempty"`
+	DedicatedWorkers int `json:"dedicated_workers"`
+	// PremiumPoolIncluded is the Premium pool size, in mailboxes, the plan
+	// includes at no extra charge.
+	PremiumPoolIncluded int  `json:"premium_pool_included"`
+	DailyCampaignLimit  *int `json:"daily_campaign_limit,omitempty"`
 
 	MaxCampaigns       *int `json:"max_campaigns,omitempty"`
 	MaxActiveCampaigns *int `json:"max_active_campaigns,omitempty"`

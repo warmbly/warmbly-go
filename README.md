@@ -184,6 +184,7 @@ fmt.Println(created.ID)
 | `client.Placement` | Inbox placement tests, batches and scheduled campaign monitors |
 | `client.EmailImages` | Images hosted for use in email bodies |
 | `client.Store` | Buying domains and Google Workspace or Microsoft 365 mailboxes, connected domains, DNS records |
+| `client.Social` | Social accounts on LinkedIn, Instagram, WhatsApp, Telegram and Facebook: connecting, LinkedIn lead search and imports, conversations |
 | `client.Reports` | Client reports: previews, share links and email schedules |
 | `client.ToolMigrations` | Bringing campaigns, leads, mailboxes and blocklists over from another outreach tool |
 | `client.Salesforce` / `Apollo` / `Clay` | Provider-specific sync, imports and enrichment for those integrations |

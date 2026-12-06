@@ -5,15 +5,23 @@ grouped by release and version numbers use semantic versioning.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-11-22
+## [0.4.0] - 2026-12-06
 
-Reconciles the SDK with the current v1 API: the domain and mailbox store,
+Reconciles the SDK with the current v1 API: social accounts on LinkedIn,
+Instagram, WhatsApp, Telegram and Facebook, the Premium pool warmup tier, the
+domain and mailbox store,
 campaign lead review, agencies, client reports, tool migrations, the
 Partnership mailbox connect API, the lead finder, inbox placement, CRM mode
 with Salesforce, Apollo and Clay, mailbox and contact imports, the reauth
 family, and the newer realtime events. Three changes are breaking.
 
 ### Changed
+
+- `ErrCodeEmptyStepBody` is documented as also covering a social message,
+  InMail, comment or voice note step with nothing to send.
+- `Email.WarmupPoolType` is documented with the Premium pool: a Regular pool
+  mailbox holding a Premium pool slot warms in the Premium pool, which
+  `Email.WarmupTier` reports.
 
 - `CreditSettings`, `CreditUsage` (with its points and buckets) and
   `CreditTransaction` also decode the server's `*_usd` dollar fields. Before,
@@ -66,6 +74,48 @@ family, and the newer realtime events. Three changes are breaking.
   reads `file`, so every upload failed.
 
 ### Added
+
+- `SocialService` (`Client.Social`) for the `/social` API: status and the
+  channel catalog, linking a GraphKit workspace, the connect quote and connect
+  sessions (create, method, resend, sign-in, answer, cancel), accounts (list,
+  get, update, pause, resume, resync, remove), voice note uploads, LinkedIn
+  search (catalog, search, typeahead, URL parsing, the AI query builder,
+  imports with background email lookup), saved searches, profiles, a
+  contact's social activity, and conversations with their messages, replies
+  and read state. Lists use the `Page` iterator and every enum decodes
+  unknown values. Reads need `PermReadSocial`, changes `PermManageSocial`;
+  seat charges and removals also need manage-billing.
+- Social steps and handles: `Contact.Social` (`ContactSocial`), `Social` on
+  `ContactInput` and `ContactUpdateParams` (`ContactSocialPatch`, where
+  a nil channel clears it), `ImportTargetSocial` and
+  `ImportTargetSocialConsent`, `SocialStep` for a step action of type
+  `StepActionSocial`, `StepInput.Kind` and `StepInput.Action`, and
+  `CampaignAnalytics.Social` (`SocialCampaignStats`).
+- `CampaignService.SocialAccounts` and `SetSocialAccounts`, with
+  `Campaign.SocialAccountIDs` and `Campaign.SocialMissingHandleCount` from
+  `Get`.
+- The Premium pool: `BillingService.PremiumPool`, `PreviewPremiumPool` and
+  `SetPremiumPool`, `EmailService.SetPremiumPoolPreference`,
+  `Email.PremiumPoolAdmittedAt`, `Email.PremiumPoolPreference`,
+  `Email.WarmupTier`, `Subscription.PremiumPoolSize` and
+  `Plan.PremiumPoolIncluded`.
+- The warmup volume mode: `Email.WarmupVolumeMode` and
+  `EmailUpdateParams.WarmupVolumeMode` (`WarmupVolumeAuto`,
+  `WarmupVolumeManual`).
+- `StoreStatus.SalesPaused`, `StoreStatus.MailboxOrdersPaused`,
+  `StoreNextBundle.SocialSeats` and `UniboxOverview.SocialUnread`.
+- API key scopes `PermReadSocial` (bit 34, in `PermReadOnly`) and
+  `PermManageSocial` (bit 35, in `PermFullAccess`).
+- Gateway: `EventSocialAccountUpdated`, `EventSocialConnectionUpdated`,
+  `EventSocialLinkUpdated`, `EventSocialMessage`, `EventSocialImportUpdated`
+  and `EventSocialActionUpdated` with the `SocialEvent` payload, and
+  `IntentSocial`.
+- Error codes for social refusals, the Premium pool, campaign starts with
+  social steps (`social_accounts_required`, `social_needs_mailbox`), paused
+  store purchases (`store_sales_paused`, `mailbox_orders_paused`) and
+  `invalid_channel`.
+- Audit catalogue: `AuditEntitySocialAccount`, `AuditEntitySocialLink` and
+  `AuditEntityLinkedInSavedSearch`.
 
 - `StoreService` (`Client.Store`) for the `/store` API: status and domain
   search, the registrant, quotes and orders, purchased and connected domains

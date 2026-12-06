@@ -65,6 +65,10 @@ type Client struct {
 	// Store buys domains and Google Workspace or Microsoft 365 mailboxes,
 	// connects domains registered elsewhere and manages their DNS.
 	Store *StoreService
+	// Social connects LinkedIn, Instagram, WhatsApp, Telegram and Facebook
+	// accounts, searches LinkedIn for leads and reads and answers social
+	// conversations.
+	Social *SocialService
 	// Suppressions is the workspace's do-not-contact list.
 	Suppressions *SuppressionService
 	// Forms are hosted lead-capture forms and their submissions.
@@ -209,6 +213,7 @@ func New(opts ...Option) (*Client, error) {
 	c.Segments = (*SegmentService)(&c.common)
 	c.Placement = (*PlacementService)(&c.common)
 	c.Store = (*StoreService)(&c.common)
+	c.Social = (*SocialService)(&c.common)
 	c.Suppressions = (*SuppressionService)(&c.common)
 	c.Forms = (*FormService)(&c.common)
 	c.Unibox = (*UniboxService)(&c.common)
