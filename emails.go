@@ -211,9 +211,26 @@ type Email struct {
 	WarmupIncrease  int        `json:"warmup_increase"`
 	WarmupReplyRate int        `json:"warmup_reply_rate"`
 	WarmupTag       string     `json:"warmup_tag"`
-	// WarmupPoolType is the partner pool this mailbox warms in: "free" or
-	// "premium".
+	// WarmupPoolType is the partner pool this mailbox is placed in: "free" or
+	// "premium" (the Regular pool). A Regular pool mailbox holding a Premium
+	// pool slot warms in the Premium pool; see WarmupTier.
 	WarmupPoolType string `json:"warmup_pool_type"`
+	// WarmupTier is the pool the mailbox warms in as customers name it:
+	// [WarmupTierFree], [WarmupTierRegular] or [WarmupTierPremium]. Empty when
+	// the server does not report it.
+	WarmupTier WarmupTier `json:"warmup_tier,omitempty"`
+	// PremiumPoolAdmittedAt is when the mailbox took a Premium pool slot, and
+	// nil while it holds none.
+	PremiumPoolAdmittedAt *time.Time `json:"premium_pool_admitted_at,omitempty"`
+	// PremiumPoolPreference is the owner's say over a Premium pool slot:
+	// [PremiumPoolPreferenceAuto], [PremiumPoolPreferencePrefer] or
+	// [PremiumPoolPreferenceNever]. Change it with
+	// [EmailService.SetPremiumPoolPreference].
+	PremiumPoolPreference string `json:"premium_pool_preference"`
+	// WarmupVolumeMode is who decides the warmup volume:
+	// [WarmupVolumeAuto] (the recommended ramp, yielding send slots to live
+	// campaigns) or [WarmupVolumeManual] (the mailbox's own ramp numbers).
+	WarmupVolumeMode WarmupVolumeMode `json:"warmup_volume_mode"`
 	// WarmupStartTime and WarmupEndTime bound the daily warmup window as
 	// "HH:MM" in the mailbox timezone.
 	WarmupStartTime string `json:"warmup_start_time"`
@@ -391,6 +408,11 @@ type EmailUpdateParams struct {
 	WarmupStartTime *string `json:"warmup_start_time,omitempty"`
 	WarmupEndTime   *string `json:"warmup_end_time,omitempty"`
 	WarmupDays      *int    `json:"warmup_days,omitempty"`
+	// WarmupVolumeMode set to [WarmupVolumeAuto] writes the recommended ramp
+	// over WarmupBase, WarmupIncrease and WarmupMax; [WarmupVolumeManual]
+	// keeps the numbers sent. Changing a ramp number without it switches the
+	// mailbox to Manual.
+	WarmupVolumeMode *WarmupVolumeMode `json:"warmup_volume_mode,omitempty"`
 
 	// WarmupPlacement is [WarmupPlacementFolder], [WarmupPlacementInbox] or
 	// [WarmupPlacementArchive].
@@ -1345,6 +1367,61 @@ func (s *EmailService) SetDirectTracking(ctx context.Context, id string, enabled
 		return false, resp, err
 	}
 	return out.TrackDirectMail, resp, nil
+}
+
+// WarmupVolumeMode is who decides a mailbox's warmup volume. Values the SDK
+// does not know decode unchanged.
+type WarmupVolumeMode string
+
+// Warmup volume modes.
+const (
+	// WarmupVolumeAuto runs the recommended ramp and gives a live campaign
+	// the send slots it needs.
+	WarmupVolumeAuto WarmupVolumeMode = "auto"
+	// WarmupVolumeManual follows the mailbox's own ramp numbers.
+	WarmupVolumeManual WarmupVolumeMode = "manual"
+)
+
+// WarmupTier is a warmup pool as customers name it. Values the SDK does not
+// know decode unchanged.
+type WarmupTier string
+
+// Warmup tiers.
+const (
+	WarmupTierFree    WarmupTier = "free"
+	WarmupTierRegular WarmupTier = "regular"
+	WarmupTierPremium WarmupTier = "premium"
+)
+
+// Premium pool preferences for [EmailService.SetPremiumPoolPreference].
+const (
+	// PremiumPoolPreferenceAuto lets the admission sweep decide.
+	PremiumPoolPreferenceAuto = "auto"
+	// PremiumPoolPreferencePrefer puts the mailbox first in line for a slot.
+	PremiumPoolPreferencePrefer = "prefer"
+	// PremiumPoolPreferenceNever keeps the mailbox out of the Premium pool.
+	PremiumPoolPreferenceNever = "never"
+)
+
+// SetPremiumPoolPreference records whether the mailbox should take a Premium
+// pool slot ([PremiumPoolPreferenceAuto], [PremiumPoolPreferencePrefer] or
+// [PremiumPoolPreferenceNever]) and returns the stored value. The body is the
+// desired state, so a retry is safe. A preference outside those answers
+// [ErrCodeInvalidPremiumPoolPreference], and an instance without the Premium
+// pool answers [ErrCodePremiumPoolUnavailable].
+//
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
+func (s *EmailService) SetPremiumPoolPreference(ctx context.Context, id, preference string, opts ...RequestOption) (string, *Response, error) {
+	body := struct {
+		Preference string `json:"preference"`
+	}{Preference: preference}
+	out, resp, err := send[struct {
+		Preference string `json:"premium_pool_preference"`
+	}](ctx, s.client.patch, "emails/"+url.PathEscape(id)+"/premium-pool", body, opts)
+	if err != nil {
+		return "", resp, err
+	}
+	return out.Preference, resp, nil
 }
 
 // ResumeSending is the owner's way out of a provider pause or refusal hold

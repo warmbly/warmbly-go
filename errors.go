@@ -289,7 +289,8 @@ const (
 	// workspace suppression list, directly or through its domain.
 	ErrCodeRecipientSuppressed = "recipient_suppressed"
 	// ErrCodeEmptyStepBody is the 400 from starting a campaign with an email
-	// step that has no body.
+	// step that has no body, or a social message, InMail, comment or voice
+	// note step with nothing to send.
 	ErrCodeEmptyStepBody = "empty_step_body"
 	// ErrCodeTooManyContacts, ErrCodeTooManyTasks and ErrCodeSelectionTooLarge
 	// are 400s for a bulk request over its id, exclusion or selection limit.
@@ -629,6 +630,61 @@ const (
 	// ErrCodeLeadStepSent is the 409 for personalizing, resetting or
 	// rewriting one lead's email after the lead already received it.
 	ErrCodeLeadStepSent = "lead_step_sent" // 409
+
+	// ErrCodeStoreSalesPaused is the 503 from a store quote, an order or a
+	// domain connect while the operator has paused new purchases
+	// ([StoreStatus.SalesPaused]). ErrCodeMailboxOrdersPaused is the 503 from
+	// a quote or order with mailboxes while mailbox orders are paused
+	// ([StoreStatus.MailboxOrdersPaused]). Nothing is charged.
+	ErrCodeStoreSalesPaused    = "store_sales_paused"    // 503
+	ErrCodeMailboxOrdersPaused = "mailbox_orders_paused" // 503
+
+	// Campaign start refusals for social steps: a channel with no account
+	// among the campaign's social senders (set them with
+	// [CampaignService.SetSocialAccounts]), and a social-only campaign in a
+	// workspace with no mailbox to schedule through.
+	ErrCodeSocialAccountsRequired = "social_accounts_required" // 400
+	ErrCodeSocialNeedsMailbox     = "social_needs_mailbox"     // 400
+
+	// Premium pool refusals from [BillingService.PremiumPool],
+	// [BillingService.PreviewPremiumPool], [BillingService.SetPremiumPool] and
+	// [EmailService.SetPremiumPoolPreference]. A refused size change charges
+	// nothing.
+	ErrCodePremiumPoolInvalidSize       = "premium_pool_invalid_size"       // 400
+	ErrCodeInvalidPremiumPoolPreference = "invalid_premium_pool_preference" // 400
+	ErrCodePremiumPoolPaymentFailed     = "premium_pool_payment_failed"     // 402
+	ErrCodePremiumPoolChangeInProgress  = "premium_pool_change_in_progress" // 409
+	ErrCodePremiumPoolUnavailable       = "premium_pool_unavailable"        // 409
+
+	// Social refusals from [SocialService]. Payment refusals on a connection
+	// reuse the store's codes ([ErrCodePaymentMethodRequired],
+	// [ErrCodeInsufficientBalance], [ErrCodePaymentFailed],
+	// [ErrCodeStoreManagedByPartner]). [ErrCodeInvalidSocialHandle] also
+	// answers contact create, update and import.
+	ErrCodeInvalidChannel                 = "invalid_channel"                   // 400
+	ErrCodeSocialInvalidRequest           = "social_invalid_request"            // 400
+	ErrCodeSocialAcknowledgementRequired  = "social_acknowledgement_required"   // 400
+	ErrCodeInvalidSocialHandle            = "invalid_social_handle"             // 400
+	ErrCodeSocialPlanRequired             = "social_plan_required"              // 402
+	ErrCodeSocialCheckoutRequired         = "social_checkout_required"          // 402
+	ErrCodeSocialUnpaid                   = "social_unpaid"                     // 402
+	ErrCodeSocialModeConflict             = "social_mode_conflict"              // 409
+	ErrCodeSocialAcceptRequired           = "social_accept_required"            // 409
+	ErrCodeSocialSessionExpired           = "social_session_expired"            // 409
+	ErrCodeSocialStateConflict            = "social_state_conflict"             // 409
+	ErrCodeCapabilityUnavailable          = "capability_unavailable"            // 409
+	ErrCodeLicenseRequired                = "licence_required"                  //nolint:misspell // 409; wire value
+	ErrCodeSearchLimitReached             = "search_limit_reached"              // 409
+	ErrCodeStaleCursor                    = "stale_cursor"                      // 409
+	ErrCodeAccountUnavailable             = "account_unavailable"               // 409
+	ErrCodeSocialSignInFailed             = "social_sign_in_failed"             // 422
+	ErrCodeRecipientInvalid               = "recipient_invalid"                 // 422
+	ErrCodeConsentRequired                = "consent_required"                  // 422
+	ErrCodeSocialTooManySignIns           = "social_too_many_sign_ins"          // 429
+	ErrCodeLinkedInEmailFinderUnavailable = "linkedin_email_finder_unavailable" // 503
+	ErrCodeSocialUnavailable              = "social_unavailable"                // 503
+	ErrCodeSearchBusy                     = "search_busy"                       // 503
+	ErrCodeAIUnavailable                  = "ai_unavailable"                    // 503
 )
 
 // Send-admission diagnostics. These appear in campaign activity and task

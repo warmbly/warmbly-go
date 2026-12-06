@@ -250,7 +250,7 @@ func TestSyncStorePermissionsAndCatalogue(t *testing.T) {
 		t.Fatalf("store bits = %d, %d", PermReadStore, PermManageStore)
 	}
 	// Server presets: read only 4295655455; full access holds MANAGE_STORE too.
-	if PermReadOnly != 4295655455 {
+	if PermReadOnly != 4295655455|PermReadSocial {
 		t.Errorf("PermReadOnly = %d", PermReadOnly)
 	}
 	if PermFullAccess&(PermReadStore|PermManageStore) != PermReadStore|PermManageStore || PermFullAccess&PermAgencyAll != 0 {

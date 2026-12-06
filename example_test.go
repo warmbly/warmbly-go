@@ -169,3 +169,28 @@ func ExampleStoreService_CreateOrder() {
 	}
 	fmt.Println(order.ID, order.Status)
 }
+
+func ExampleSocialService_ListConversations() {
+	client, _ := warmbly.New(warmbly.WithAPIKey("wmbly_..."))
+	ctx := context.Background()
+
+	// Answer every unread LinkedIn conversation. Needs PermReadSocial to read
+	// and PermManageSocial to reply.
+	page, err := client.Social.ListConversations(ctx, &warmbly.SocialConversationListParams{
+		Channel: warmbly.SocialLinkedIn,
+		Unread:  true,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for conv, err := range page.All(ctx) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		msg, _, err := client.Social.SendMessage(ctx, conv.ID, &warmbly.SocialSendMessageParams{Body: "Thanks, happy to talk."})
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(conv.ID, msg.Status)
+	}
+}

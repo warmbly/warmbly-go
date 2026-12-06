@@ -75,6 +75,14 @@ const (
 	// [EventStoreMailboxUpdated]). The trailing underscore keeps it from
 	// matching unrelated types.
 	IntentStore = "STORE_"
+	// IntentSocial covers the social add-on: accounts, connect sessions, the
+	// GraphKit link, conversations, LinkedIn imports and campaign social
+	// steps ([EventSocialAccountUpdated] and the other SOCIAL_* events). The
+	// trailing underscore keeps it from matching unrelated types. Because
+	// matching is a substring test, [IntentAccount] also receives
+	// SOCIAL_ACCOUNT_UPDATED and [IntentImport] also receives
+	// SOCIAL_IMPORT_UPDATED.
+	IntentSocial = "SOCIAL_"
 	// IntentCustom covers developer-fired custom events.
 	IntentCustom = "CUSTOM"
 )

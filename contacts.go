@@ -89,6 +89,10 @@ type Contact struct {
 	Phone     string `json:"phone"`
 
 	CustomFields map[string]string `json:"custom_fields"`
+	// Social is the contact's handle on each social channel that has one,
+	// keyed by channel ("linkedin", "instagram", "whatsapp", "telegram",
+	// "facebook"), with its consent basis.
+	Social ContactSocial `json:"social,omitempty"`
 
 	// Subscribed is the marketing-consent flag. Campaigns never send to an
 	// unsubscribed contact.
@@ -742,6 +746,9 @@ type ContactInput struct {
 	// CustomFields keys may use letters, numbers, underscores, spaces and
 	// dashes.
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
+	// Social sets the contact's handle on each social channel. A handle that
+	// does not fit its channel answers [ErrCodeInvalidSocialHandle].
+	Social ContactSocialPatch `json:"social,omitempty"`
 	// Subscribed is the marketing-consent flag. Nil lets a new contact default
 	// to subscribed and an existing one keep what it had.
 	Subscribed *bool `json:"subscribed,omitempty"`
@@ -775,6 +782,9 @@ type ContactUpdateParams struct {
 	Phone        *string           `json:"phone,omitempty"`
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
 	Subscribed   *bool             `json:"subscribed,omitempty"`
+	// Social changes only the channels it names; a nil value for a channel
+	// clears its handle and consent basis.
+	Social ContactSocialPatch `json:"social,omitempty"`
 
 	Campaigns        []string `json:"campaigns,omitempty"`
 	Categories       []string `json:"categories,omitempty"`
@@ -1063,6 +1073,21 @@ const (
 	// still accepted.
 	ImportTargetCustom = "custom"
 )
+
+// ImportTargetSocial is the import target for a column holding the contact's
+// handle on channel, "social.<channel>". The same spelling names that field
+// in an export.
+func ImportTargetSocial(channel SocialChannel) string {
+	return "social." + string(channel)
+}
+
+// ImportTargetSocialConsent is the import target for a column holding the
+// consent basis for channel, "social.<channel>.consent". A cell such as
+// "opt-in" or "Opt in" is read as [SocialConsentOptIn]; one the channel does
+// not take is left empty.
+func ImportTargetSocialConsent(channel SocialChannel) string {
+	return "social." + string(channel) + ".consent"
+}
 
 // How an import treats a row whose address already exists, for
 // [ContactImportParams.Dedup].

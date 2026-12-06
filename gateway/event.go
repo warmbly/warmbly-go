@@ -197,6 +197,35 @@ const (
 	EventStoreMailboxUpdated EventName = "STORE_MAILBOX_UPDATED"
 )
 
+// Social events fire when a social account, its connect session, the linked
+// GraphKit workspace, a conversation, a lead import or a campaign's social
+// step changes. They carry ids and a status only; refetch what you show.
+// Payload: [SocialEvent].
+const (
+	// EventSocialAccountUpdated fires when a social account changes state.
+	// It requires manage_emails.
+	EventSocialAccountUpdated EventName = "SOCIAL_ACCOUNT_UPDATED"
+	// EventSocialConnectionUpdated fires as a connect session moves. It
+	// requires manage_emails.
+	EventSocialConnectionUpdated EventName = "SOCIAL_CONNECTION_UPDATED"
+	// EventSocialLinkUpdated fires when a GraphKit workspace is linked or
+	// unlinked. It requires manage_emails.
+	EventSocialLinkUpdated EventName = "SOCIAL_LINK_UPDATED"
+	// EventSocialMessage fires when a social conversation gains a message;
+	// it carries channel, conversation_id and direction. It requires
+	// access_unibox.
+	EventSocialMessage EventName = "SOCIAL_MESSAGE"
+	// EventSocialImportUpdated fires as a LinkedIn import that finds work
+	// emails moves: when queued, every few people, and when done or failed.
+	// Status is "queued", "running", "done" or "failed". It requires
+	// view_contacts.
+	EventSocialImportUpdated EventName = "SOCIAL_IMPORT_UPDATED"
+	// EventSocialActionUpdated fires when a campaign's social step changes
+	// state; it carries channel, account_id, campaign_id, contact_id,
+	// action_type and status. It requires view_campaigns.
+	EventSocialActionUpdated EventName = "SOCIAL_ACTION_UPDATED"
+)
+
 // Bulk operation events. Payload: [BulkEvent].
 //
 // These events carry no workspace id, so the org channel never sees them. They
@@ -664,6 +693,32 @@ type StoreEvent struct {
 	// ("waiting", "connecting", "connected" or "failed").
 	EmailAccountID string `json:"email_account_id,omitempty"`
 	ConnectState   string `json:"connect_state,omitempty"`
+}
+
+// SocialEvent is the payload of every SOCIAL_* event. The workspace is in
+// [BaseEvent.OrgID]. Fields that do not apply to an event are empty; every
+// status set is open.
+type SocialEvent struct {
+	BaseEvent
+	// Channel is the social channel ("linkedin", "instagram", "whatsapp",
+	// "telegram" or "facebook") where it applies.
+	Channel string `json:"channel,omitempty"`
+	// AccountID is the social account, SessionID the connect session and
+	// ConversationID the conversation the event is about.
+	AccountID      string `json:"account_id,omitempty"`
+	SessionID      string `json:"session_id,omitempty"`
+	ConversationID string `json:"conversation_id,omitempty"`
+	// Status is the record's new status.
+	Status string `json:"status,omitempty"`
+	// Direction is "inbound" or "outbound" on [EventSocialMessage].
+	Direction string `json:"direction,omitempty"`
+	// ImportID is the LinkedIn import on [EventSocialImportUpdated].
+	ImportID string `json:"import_id,omitempty"`
+	// CampaignID, ContactID and ActionType name the step on
+	// [EventSocialActionUpdated].
+	CampaignID string `json:"campaign_id,omitempty"`
+	ContactID  string `json:"contact_id,omitempty"`
+	ActionType string `json:"action_type,omitempty"`
 }
 
 // BulkEvent is the payload of the bulk-operation events and of

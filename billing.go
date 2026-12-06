@@ -51,6 +51,9 @@ type Subscription struct {
 	// subscription this workspace's plan mirrors. Such a workspace cannot buy
 	// a plan of its own (checkout answers 409 agency_billed).
 	ManagedByAgencyID *string `json:"managed_by_agency_id,omitempty"`
+	// PremiumPoolSize is the Premium pool size bought, in mailboxes. See
+	// [BillingService.PremiumPool].
+	PremiumPoolSize int `json:"premium_pool_size"`
 	// Plan is the plan this subscription is on, joined in by the API so a
 	// caller does not have to look it up in [MetaService.Plans].
 	Plan *Plan `json:"plan,omitempty"`

@@ -291,6 +291,15 @@ type Campaign struct {
 
 	LastStatusChangeAt *time.Time `json:"last_status_change_at,omitempty"`
 
+	// SocialAccountIDs are the social accounts that run the campaign's social
+	// steps, and SocialMissingHandleCount how many of its leads lack a handle
+	// those steps need. Only [CampaignService.Get] fills them, and only on an
+	// instance with the social add-on; SocialMissingHandleCount is nil when
+	// it could not be counted. Change the accounts with
+	// [CampaignService.SetSocialAccounts].
+	SocialAccountIDs         []string `json:"social_account_ids,omitempty"`
+	SocialMissingHandleCount *int     `json:"social_missing_handle_count,omitempty"`
+
 	UpdatedAt time.Time `json:"updated_at"`
 	CreatedAt time.Time `json:"created_at"`
 }
@@ -319,6 +328,13 @@ const (
 	// StepKindWait delays without sending.
 	StepKindWait = "wait"
 )
+
+// StepActionSocial is the action type of a social step: one action on one
+// channel from one of the campaign's social accounts. Its [Step.Action] is
+// {"type":"social","social":{...}} with a [SocialStep] under "social". Branch
+// conditions on social outcomes may carry a "channel" to narrow them to one
+// channel.
+const StepActionSocial = "social"
 
 // Step is a single step in a campaign's sequence.
 type Step struct {
@@ -989,6 +1005,12 @@ type StepInput struct {
 	// ThreadReply defaults to true: a step written here is a follow-up and
 	// replies in the conversation the first email started.
 	ThreadReply *bool `json:"thread_reply,omitempty"`
+	// Kind and Action seed an action or wait node instead of an email, as on
+	// [StepUpdateParams]. A social step is [StepKindAction] with an action of
+	// type [StepActionSocial] carrying a [SocialStep]; empty Kind is an
+	// email.
+	Kind   string          `json:"kind,omitempty"`
+	Action json.RawMessage `json:"action,omitempty"`
 }
 
 // CampaignUpdateParams updates a campaign. Nil fields are left unchanged, so a
@@ -1305,6 +1327,50 @@ func (s *CampaignService) SetSegments(ctx context.Context, id string, segmentIDs
 		SegmentIDs []string `json:"segment_ids"`
 	}{SegmentIDs: segmentIDs}
 	return send[CampaignSegmentsResult](ctx, s.client.put, "campaigns/"+url.PathEscape(id)+"/segments", body, opts)
+}
+
+// --- social accounts ---
+
+// SocialAccounts returns the ids of the social accounts that run the
+// campaign's social steps. It is empty on an instance without the social
+// add-on.
+//
+// Scope: PermReadCampaigns; the member needs the view-campaigns permission.
+func (s *CampaignService) SocialAccounts(ctx context.Context, id string, opts ...RequestOption) ([]string, *Response, error) {
+	out, resp, err := fetch[campaignSocialAccounts](ctx, s.client, "campaigns/"+url.PathEscape(id)+"/social-accounts", opts)
+	if err != nil {
+		return nil, resp, err
+	}
+	return out.ids(), resp, nil
+}
+
+// SetSocialAccounts replaces the social accounts that run the campaign's
+// social steps and returns the stored set. An empty accountIDs removes every
+// account (the SDK sends an explicit empty array, which the API requires).
+// The body is the whole set, so a retry is safe.
+//
+// Scope: PermWriteCampaigns and PermManageSocial; the member needs the
+// manage-campaigns permission.
+func (s *CampaignService) SetSocialAccounts(ctx context.Context, id string, accountIDs []string, opts ...RequestOption) ([]string, *Response, error) {
+	if accountIDs == nil {
+		accountIDs = []string{}
+	}
+	out, resp, err := send[campaignSocialAccounts](ctx, s.client.put, "campaigns/"+url.PathEscape(id)+"/social-accounts", campaignSocialAccounts{AccountIDs: accountIDs}, opts)
+	if err != nil {
+		return nil, resp, err
+	}
+	return out.ids(), resp, nil
+}
+
+type campaignSocialAccounts struct {
+	AccountIDs []string `json:"account_ids"`
+}
+
+func (c *campaignSocialAccounts) ids() []string {
+	if c.AccountIDs == nil {
+		return []string{}
+	}
+	return c.AccountIDs
 }
 
 // --- advanced settings ---

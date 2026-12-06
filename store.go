@@ -308,9 +308,11 @@ type StoreDisconnected struct {
 
 // StoreNextBundle is the next monthly mailbox charge.
 type StoreNextBundle struct {
-	ChargeOn     time.Time `json:"charge_on"`
-	Mailboxes    int       `json:"mailboxes"`
-	AmountMicros int64     `json:"amount_micros"`
+	ChargeOn  time.Time `json:"charge_on"`
+	Mailboxes int       `json:"mailboxes"`
+	// SocialSeats are the social accounts collected in the same charge.
+	SocialSeats  int   `json:"social_seats"`
+	AmountMicros int64 `json:"amount_micros"`
 }
 
 // StoreRegistrant is the ICANN registrant a workspace's domains are
@@ -350,6 +352,14 @@ type StoreStatus struct {
 	// Disconnected is set with [StoreReasonNotConfigured] while the workspace
 	// still has live purchases.
 	Disconnected *StoreDisconnected `json:"disconnected,omitempty"`
+	// SalesPaused is set while the operator has paused new purchases. Quotes,
+	// orders and domain connects answer [ErrCodeStoreSalesPaused] meanwhile;
+	// everything already bought keeps working.
+	SalesPaused bool `json:"sales_paused"`
+	// MailboxOrdersPaused is set while new mailboxes cannot be ordered. A
+	// quote or order with mailboxes answers [ErrCodeMailboxOrdersPaused];
+	// domains alone can still be bought.
+	MailboxOrdersPaused bool `json:"mailbox_orders_paused"`
 	// Metered is false on an instance that does not bill its users.
 	Metered              bool              `json:"metered"`
 	Currency             string            `json:"currency"`
