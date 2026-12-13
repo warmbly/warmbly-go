@@ -292,6 +292,14 @@ const (
 	// step that has no body, or a social message, InMail, comment or voice
 	// note step with nothing to send.
 	ErrCodeEmptyStepBody = "empty_step_body"
+
+	// Reordering a campaign's steps ([CampaignService.ReorderSteps]).
+	ErrCodeInvalidStepOrder        = "invalid_step_order"         // 400
+	ErrCodeStepOrderNoSubject      = "step_order_no_subject"      // 400
+	ErrCodeStepOrderBranched       = "step_order_branched"        // 409
+	ErrCodeStepOrderStarted        = "step_order_started"         // 409
+	ErrCodeStepOrderCampaignActive = "step_order_campaign_active" // 409
+
 	// ErrCodeTooManyContacts, ErrCodeTooManyTasks and ErrCodeSelectionTooLarge
 	// are 400s for a bulk request over its id, exclusion or selection limit.
 	// Split the work into batches or narrow the filter.
@@ -424,6 +432,58 @@ const (
 	ErrCodeCloudLinkExecutor           = "cloud_link_executor"            // 400
 	ErrCodePoolLinkExecutor            = "pool_link_executor"             // 400
 	ErrCodePoolLinkExecutorConflict    = "pool_link_executor_conflict"    // 409
+	// ErrCodePoolLinkClosed: Warmbly Cloud no longer links new self-hosted
+	// instances. Existing links keep working.
+	ErrCodePoolLinkClosed = "pool_link_closed" // 403
+	// ErrCodePoolLinkSubscriptionRequired: adding mailboxes to Warmbly Cloud
+	// from a self-hosted instance needs a paid Warmbly Cloud plan.
+	ErrCodePoolLinkSubscriptionRequired = "pool_link_subscription_required" // 402
+	// ErrCodePoolLinkCleartextMailbox: Warmbly Cloud needs TLS or STARTTLS on
+	// both SMTP and IMAP.
+	ErrCodePoolLinkCleartextMailbox = "pool_link_cleartext_mailbox" // 422
+	// ErrCodePoolLinkInstanceURL: the instance was linked without its own
+	// address, so a cloud sign-in has nowhere to return.
+	ErrCodePoolLinkInstanceURL = "pool_link_instance_url" // 422
+	// ErrCodePoolLinkRemovalInProgress: a linked mailbox is still being
+	// removed from Warmbly Cloud. Try again in a few minutes.
+	ErrCodePoolLinkRemovalInProgress = "pool_link_removal_in_progress" // 429
+	// ErrCodeCloudWarmupNotApplied: Warmbly Cloud did not take a linked
+	// mailbox's warmup settings.
+	ErrCodeCloudWarmupNotApplied = "cloud_warmup_not_applied" // 409
+	// ErrCodeMailboxCloudUnenrollFailed refuses deleting a mailbox linked to
+	// Warmbly Cloud while its link cannot be released. The mailbox stays; try
+	// again once the instance reaches Warmbly Cloud.
+	ErrCodeMailboxCloudUnenrollFailed = "mailbox_cloud_unenroll_failed" // 409
+
+	// Refused mailbox connects, one per kind of failure; [Error.Message]
+	// names the leg, the host and what the server said.
+	ErrCodeMailboxAuthRefused    = "mailbox_auth_refused"    // 400
+	ErrCodeMailboxUnreachable    = "mailbox_unreachable"     // 400
+	ErrCodeMailboxTLSFailed      = "mailbox_tls_failed"      // 400
+	ErrCodeMailboxServerDeclined = "mailbox_server_declined" // 400
+
+	// Copying contacts on a lead's emails (campaign lead CCs).
+	ErrCodeLeadCCLimit           = "lead_cc_limit"             // 400
+	ErrCodeLeadCCSelf            = "lead_cc_self"              // 400
+	ErrCodeLeadCCContactNotFound = "lead_cc_contact_not_found" // 404
+	ErrCodeLeadCCLeadIsCopied    = "lead_cc_lead_is_copied"    // 409
+	ErrCodeLeadCCHasCopies       = "lead_cc_has_copies"        // 409
+
+	// ErrCodeLeadSyncTargetNotFound: a lead sync's target campaign or a
+	// category does not exist in the workspace.
+	ErrCodeLeadSyncTargetNotFound = "lead_sync_target_not_found" // 400
+	// ErrCodeContactEmailTaken: another contact already uses the address.
+	ErrCodeContactEmailTaken = "contact_email_taken" // 409
+	// ErrCodeAIGenerationFailed: AI copy could not be written. Try again.
+	ErrCodeAIGenerationFailed = "ai_generation_failed" // 503
+	// ErrCodeCLIAuthScopes and ErrCodeCLIAuthScopesRole refuse a CLI device
+	// sign-in asking for scopes the instance does not grant, or none the
+	// member's role allows.
+	ErrCodeCLIAuthScopes     = "cli_auth_scopes"      // 400
+	ErrCodeCLIAuthScopesRole = "cli_auth_scopes_role" // 403
+	// ErrCodeIdempotencyKeyRequired: the route needs an Idempotency-Key
+	// header ([WithIdempotencyKey]) on every write.
+	ErrCodeIdempotencyKeyRequired = "idempotency_key_required" // 400
 
 	// The mailbox connect API (/emails/connect/...), Partnership plan only.
 	ErrCodeConnectGrantAppRequired       = "connect_grant_app_required"        // 422
@@ -583,29 +643,36 @@ const (
 	ErrCodeDomainRegisteredElsewhere = "domain_registered_elsewhere" // 409
 	ErrCodeDomainRegisteredHere      = "domain_registered_here"      // 409
 	ErrCodeDomainInUse               = "domain_in_use"               // 409
-	ErrCodeDNSRecordConflict         = "dns_record_conflict"         // 409
-	ErrCodeDNSRecordManaged          = "dns_record_managed"          // 409
-	ErrCodeDNSNotHosted              = "dns_not_hosted"              // 409
-	ErrCodeSignInUnavailable         = "sign_in_unavailable"         // 409
-	ErrCodeStoreStateConflict        = "store_state_conflict"        // 409
-	ErrCodeMailboxExists             = "mailbox_exists"              // 409
-	ErrCodeDomainNotReady            = "domain_not_ready"            // 409
-	ErrCodeDomainNotRenewable        = "domain_not_renewable"        // 409
-	ErrCodeRenewalInProgress         = "renewal_in_progress"         // 409
-	ErrCodeTransferLocked            = "transfer_locked"             // 409
-	ErrCodeMailboxNotCancellable     = "mailbox_not_cancellable"     // 409
-	ErrCodeRegistrantRequired        = "registrant_required"         // 422
-	ErrCodeDomainPremium             = "domain_premium"              // 422
-	ErrCodeTLDUnsupported            = "tld_unsupported"             // 422
-	ErrCodeProviderMixed             = "provider_mixed"              // 422
-	ErrCodeProviderUnavailable       = "provider_unavailable"        // 422
-	ErrCodeMailboxLimit              = "mailbox_limit"               // 422
-	ErrCodeRenewalNotDue             = "renewal_not_due"             // 422
-	ErrCodeRenewalWindowClosed       = "renewal_window_closed"       // 422
-	ErrCodePhotoLimitReached         = "photo_limit_reached"         // 429
-	ErrCodeStoreRateLimited          = "rate_limited"                // 429
-	ErrCodePhotoStorageUnavailable   = "photo_storage_unavailable"   // 503
-	ErrCodeStoreUnavailable          = "store_unavailable"           // 503
+	// Connecting a domain through the workspace's Cloudflare account.
+	ErrCodeCloudflareTokenInvalid      = "cloudflare_token_invalid"       // 400, 422
+	ErrCodeCloudflareZoneMissing       = "cloudflare_zone_missing"        // 400, 422
+	ErrCodeCloudflareSignInUnavailable = "cloudflare_sign_in_unavailable" // 409
+	ErrCodeCloudflareInUse             = "cloudflare_in_use"              // 409
+	ErrCodeConnectionUnchangeable      = "connection_unchangeable"        // 409
+	ErrCodeCloudflareConnectRequired   = "cloudflare_connect_required"    // 422
+	ErrCodeDNSRecordConflict           = "dns_record_conflict"            // 409
+	ErrCodeDNSRecordManaged            = "dns_record_managed"             // 409
+	ErrCodeDNSNotHosted                = "dns_not_hosted"                 // 409
+	ErrCodeSignInUnavailable           = "sign_in_unavailable"            // 409
+	ErrCodeStoreStateConflict          = "store_state_conflict"           // 409
+	ErrCodeMailboxExists               = "mailbox_exists"                 // 409
+	ErrCodeDomainNotReady              = "domain_not_ready"               // 409
+	ErrCodeDomainNotRenewable          = "domain_not_renewable"           // 409
+	ErrCodeRenewalInProgress           = "renewal_in_progress"            // 409
+	ErrCodeTransferLocked              = "transfer_locked"                // 409
+	ErrCodeMailboxNotCancellable       = "mailbox_not_cancellable"        // 409
+	ErrCodeRegistrantRequired          = "registrant_required"            // 422
+	ErrCodeDomainPremium               = "domain_premium"                 // 422
+	ErrCodeTLDUnsupported              = "tld_unsupported"                // 422
+	ErrCodeProviderMixed               = "provider_mixed"                 // 422
+	ErrCodeProviderUnavailable         = "provider_unavailable"           // 422
+	ErrCodeMailboxLimit                = "mailbox_limit"                  // 422
+	ErrCodeRenewalNotDue               = "renewal_not_due"                // 422
+	ErrCodeRenewalWindowClosed         = "renewal_window_closed"          // 422
+	ErrCodePhotoLimitReached           = "photo_limit_reached"            // 429
+	ErrCodeStoreRateLimited            = "rate_limited"                   // 429
+	ErrCodePhotoStorageUnavailable     = "photo_storage_unavailable"      // 503
+	ErrCodeStoreUnavailable            = "store_unavailable"              // 503
 	// ErrCodeInvalidCategory is the 400 from [BillingService.CreditTransactionsInCategory]
 	// with a category the server does not know.
 	ErrCodeInvalidCategory = "invalid_category" // 400
@@ -705,6 +772,17 @@ const (
 	// SendCodeSendAdmissionDenied: another send-authority, recipient or
 	// capacity check denied admission.
 	SendCodeSendAdmissionDenied = "SEND_ADMISSION_DENIED"
+	// SendCodeSendNotDue: the send was postponed to keep its mailbox inside
+	// its sending hours and spacing. Nothing was sent.
+	SendCodeSendNotDue = "SEND_NOT_DUE"
+	// SendCodeSendNotStarted: the send could not start just then. Nothing was
+	// sent, and Warmbly retries it.
+	SendCodeSendNotStarted = "SEND_NOT_STARTED"
+	// SendCodeThreadParentUnsent and SendCodeThreadParentUnconfirmed: a
+	// lead's next step waits because the email before it was never sent (it
+	// is offered again first), or is not confirmed as sent yet.
+	SendCodeThreadParentUnsent      = "THREAD_PARENT_UNSENT"
+	SendCodeThreadParentUnconfirmed = "THREAD_PARENT_UNCONFIRMED"
 )
 
 // Sentinel errors for matching API failures with errors.Is. They carry only a

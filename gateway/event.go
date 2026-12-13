@@ -529,6 +529,17 @@ type EngagementEvent struct {
 	MessageID      string `json:"message_id,omitempty"`
 }
 
+// Task states in [TaskProgressEvent.Status].
+const (
+	TaskStatusScheduled = "scheduled"
+	TaskStatusActive    = "active"
+	TaskStatusCompleted = "completed"
+	TaskStatusFailed    = "failed"
+	// TaskStatusDeferred is a send held back before it left Warmbly; nothing
+	// was sent, and it goes out in a later slot.
+	TaskStatusDeferred = "deferred"
+)
+
 // TaskProgressEvent is the payload of [EventTaskProgress] and
 // [EventEmailSent]: which contact and step a campaign just fired, and how far
 // along the campaign is, so a dashboard can update without a refetch.
@@ -536,7 +547,8 @@ type TaskProgressEvent struct {
 	BaseEvent
 	CampaignID string `json:"campaign_id"`
 	TaskID     string `json:"task_id"`
-	// Status is the task state: "pending", "active", "completed" or "failed".
+	// Status is the task state, one of the TaskStatus* constants. The set is
+	// open.
 	Status       string `json:"status,omitempty"`
 	ContactID    string `json:"contact_id,omitempty"`
 	ContactEmail string `json:"contact_email,omitempty"`

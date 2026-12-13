@@ -19,7 +19,21 @@ const (
 	// ViewUniboxRail is the unified inbox scope rail. It has no columns or
 	// sort; its layout is a [UniboxRailLayout] in [ViewPreferences.Layout].
 	ViewUniboxRail = "unibox_rail"
+	// ViewMailboxImport is the mailbox import's settings that carry over to
+	// the next batch. It has no columns or sort; its layout is a
+	// [MailboxImportViewLayout] in [ViewPreferences.Layout].
+	ViewMailboxImport = "mailbox_import"
 )
+
+// MailboxImportViewLayout is the [ViewMailboxImport] layout: the warmup
+// choices a member reuses on their next mailbox import. Nil fields are unset.
+type MailboxImportViewLayout struct {
+	Warmup          *bool `json:"warmup,omitempty"`
+	WarmupStart     *int  `json:"warmup_start,omitempty"`
+	WarmupMax       *int  `json:"warmup_max,omitempty"`
+	WarmupIncrease  *int  `json:"warmup_increase,omitempty"`
+	WarmupReplyRate *int  `json:"warmup_reply_rate,omitempty"`
+}
 
 // ViewSort is the saved ordering of a list, in the contacts search's terms.
 type ViewSort struct {
@@ -39,7 +53,8 @@ type ViewPreferences struct {
 	// Sort is nil for the default sort.
 	Sort *ViewSort `json:"sort,omitempty"`
 	// Layout is the saved document of a view that keeps one
-	// ([ViewUniboxRail] holds a [UniboxRailLayout]); empty when none is
+	// ([ViewUniboxRail] holds a [UniboxRailLayout], [ViewMailboxImport] a
+	// [MailboxImportViewLayout]); empty when none is
 	// saved.
 	Layout json.RawMessage `json:"layout,omitempty"`
 	// UpdatedAt is when it was last saved; nil when nothing is saved.
