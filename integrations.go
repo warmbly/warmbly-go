@@ -41,9 +41,15 @@ const (
 	// ProviderCleanMyList is a second address verifier, connected by API key
 	// and used the same way as [ProviderMillionVerifier].
 	ProviderCleanMyList = "cleanmylist"
+	// ProviderMailVeri is a third address verifier, connected by API key and
+	// used the same way as [ProviderMillionVerifier].
+	ProviderMailVeri = "mailveri"
 	// ProviderApollo is connected by API key (config.api_key). Manage it with
 	// [ApolloService].
 	ProviderApollo = "apollo"
+	// ProviderCompanyEnrich is connected by API key (config.api_key). Use it
+	// with [CompanyEnrichService].
+	ProviderCompanyEnrich = "companyenrich"
 	// ProviderClay needs no credentials and gets an inbound URL for a Clay
 	// table to post rows to. Manage it with [ClayService].
 	ProviderClay = "clay"
