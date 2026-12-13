@@ -647,6 +647,11 @@ const (
 	FilterStartsWith = "starts_with"
 	FilterEndsWith   = "ends_with"
 	FilterContains   = "contains"
+	// FilterNotEqual and FilterNotContains also match a contact that lacks
+	// the field. A server may evaluate them before it offers them; check
+	// [ContactCustomFields.FilterTypes].
+	FilterNotEqual    = "not_equal"
+	FilterNotContains = "not_contains"
 )
 
 // ContactFieldFilter matches one custom field.
@@ -867,8 +872,9 @@ type ContactVerificationResult struct {
 // ContactVerificationOverview says who checks the workspace's addresses and how
 // its contacts split by verdict.
 type ContactVerificationOverview struct {
-	// Provider is the verifier in use: [VerificationProviderBuiltin] or
-	// [VerificationProviderMillionVerifier].
+	// Provider is the verifier in use: [VerificationProviderBuiltin],
+	// [VerificationProviderMillionVerifier], [ProviderCleanMyList] or
+	// [ProviderMailVeri]. The set is open.
 	Provider string `json:"provider"`
 	// ConnectionID is the integration connection behind a paid provider.
 	ConnectionID *string `json:"connection_id,omitempty"`
@@ -1380,6 +1386,26 @@ func (s *ContactService) Lookup(ctx context.Context, email string, opts ...Reque
 		return nil, resp, err
 	}
 	return env.Contact, resp, nil
+}
+
+// ContactCustomFields is the workspace's custom-field keys and the
+// [ContactFieldFilter.Type] values the server offers for them.
+type ContactCustomFields struct {
+	Keys []string `json:"data"`
+	// FilterTypes lists the Filter* constants offered. It is nil from a
+	// server that does not report them.
+	FilterTypes []string `json:"filter_types"`
+}
+
+// CustomFieldsWithFilterTypes returns the workspace's distinct contact
+// custom-field keys together with the filter types the server offers for
+// them.
+func (s *ContactService) CustomFieldsWithFilterTypes(ctx context.Context, opts ...RequestOption) (*ContactCustomFields, *Response, error) {
+	out, resp, err := fetch[ContactCustomFields](ctx, s.client, "contacts/custom-fields", opts)
+	if err == nil && out.Keys == nil {
+		out.Keys = []string{}
+	}
+	return out, resp, err
 }
 
 // CustomFields returns the organization's distinct contact custom-field keys,

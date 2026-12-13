@@ -256,6 +256,9 @@ type Email struct {
 	// RelayFolderMoves mirrors folder moves made in Warmbly back to the
 	// provider mailbox.
 	RelayFolderMoves bool `json:"relay_folder_moves"`
+	// ExternalWarmup is the owner saying another service warms this
+	// mailbox. Only the Advisor reads it.
+	ExternalWarmup bool `json:"external_warmup"`
 
 	// Tags holds the ids of the tags applied to this mailbox.
 	Tags []string `json:"tags"`
@@ -426,6 +429,8 @@ type EmailUpdateParams struct {
 
 	// RelayFolderMoves mirrors folder moves made in Warmbly to the provider.
 	RelayFolderMoves *bool `json:"relay_folder_moves,omitempty"`
+	// ExternalWarmup marks the mailbox as warmed by another service.
+	ExternalWarmup *bool `json:"external_warmup,omitempty"`
 
 	// Tags replaces the mailbox's tag ids wholesale when non-nil.
 	Tags []string `json:"tags,omitempty"`

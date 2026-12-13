@@ -142,6 +142,9 @@ type Campaign struct {
 	StopOnReply bool `json:"stop_on_reply"`
 	// StopOnMeeting halts a contact's sequence once they book a meeting.
 	StopOnMeeting bool `json:"stop_on_meeting"`
+	// StopOnCompanyReply halts a contact's sequence when anyone on their
+	// company domain replies.
+	StopOnCompanyReply bool `json:"stop_on_company_reply"`
 	// OpenTracking enables open tracking via a tracking pixel.
 	OpenTracking bool `json:"open_tracking"`
 	// LinkTracking enables click tracking by rewriting links.
@@ -290,6 +293,11 @@ type Campaign struct {
 	UTMCampaign string `json:"utm_campaign"`
 
 	LastStatusChangeAt *time.Time `json:"last_status_change_at,omitempty"`
+
+	// StepOrderLocked is true once a step has been sent, when
+	// [CampaignService.ReorderSteps] refuses. Only [CampaignService.Get] sets
+	// it, and it is nil when it could not be read.
+	StepOrderLocked *bool `json:"step_order_locked,omitempty"`
 
 	// SocialAccountIDs are the social accounts that run the campaign's social
 	// steps, and SocialMissingHandleCount how many of its leads lack a handle
@@ -923,14 +931,17 @@ type CampaignCreateParams struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 
-	StopOnReply       *bool `json:"stop_on_reply,omitempty"`
-	StopOnMeeting     *bool `json:"stop_on_meeting,omitempty"`
-	OpenTracking      *bool `json:"open_tracking,omitempty"`
-	LinkTracking      *bool `json:"link_tracking,omitempty"`
-	TextOnly          *bool `json:"text_only,omitempty"`
-	DailyLimit        *int  `json:"daily_limit,omitempty"`
-	UnsubscribeHeader *bool `json:"unsubscribe_header,omitempty"`
-	RiskyEmails       *bool `json:"risky_emails,omitempty"`
+	StopOnReply   *bool `json:"stop_on_reply,omitempty"`
+	StopOnMeeting *bool `json:"stop_on_meeting,omitempty"`
+	// StopOnCompanyReply halts a lead when anyone on its company domain
+	// replies.
+	StopOnCompanyReply *bool `json:"stop_on_company_reply,omitempty"`
+	OpenTracking       *bool `json:"open_tracking,omitempty"`
+	LinkTracking       *bool `json:"link_tracking,omitempty"`
+	TextOnly           *bool `json:"text_only,omitempty"`
+	DailyLimit         *int  `json:"daily_limit,omitempty"`
+	UnsubscribeHeader  *bool `json:"unsubscribe_header,omitempty"`
+	RiskyEmails        *bool `json:"risky_emails,omitempty"`
 	// UnsubscribeMode is one of the UnsubscribeMode* constants; the default
 	// is [UnsubscribeModeInherit].
 	UnsubscribeMode *string `json:"unsubscribe_mode,omitempty"`
@@ -1026,14 +1037,17 @@ type CampaignUpdateParams struct {
 	Description *string `json:"description,omitempty"`
 	Status      *string `json:"status,omitempty"`
 
-	StopOnReply       *bool `json:"stop_on_reply,omitempty"`
-	StopOnMeeting     *bool `json:"stop_on_meeting,omitempty"`
-	OpenTracking      *bool `json:"open_tracking,omitempty"`
-	LinkTracking      *bool `json:"link_tracking,omitempty"`
-	TextOnly          *bool `json:"text_only,omitempty"`
-	DailyLimit        *int  `json:"daily_limit,omitempty"`
-	UnsubscribeHeader *bool `json:"unsubscribe_header,omitempty"`
-	RiskyEmails       *bool `json:"risky_emails,omitempty"`
+	StopOnReply   *bool `json:"stop_on_reply,omitempty"`
+	StopOnMeeting *bool `json:"stop_on_meeting,omitempty"`
+	// StopOnCompanyReply halts a lead when anyone on its company domain
+	// replies.
+	StopOnCompanyReply *bool `json:"stop_on_company_reply,omitempty"`
+	OpenTracking       *bool `json:"open_tracking,omitempty"`
+	LinkTracking       *bool `json:"link_tracking,omitempty"`
+	TextOnly           *bool `json:"text_only,omitempty"`
+	DailyLimit         *int  `json:"daily_limit,omitempty"`
+	UnsubscribeHeader  *bool `json:"unsubscribe_header,omitempty"`
+	RiskyEmails        *bool `json:"risky_emails,omitempty"`
 	// UnsubscribeMode is one of the UnsubscribeMode* constants.
 	UnsubscribeMode *string `json:"unsubscribe_mode,omitempty"`
 
@@ -1415,6 +1429,28 @@ func (s *CampaignService) UpdateStep(ctx context.Context, id, stepID string, par
 // attachments scoped to it.
 func (s *CampaignService) DeleteStep(ctx context.Context, id, stepID string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, "campaigns/"+url.PathEscape(id)+"/steps/"+url.PathEscape(stepID), opts...)
+}
+
+// ReorderSteps puts the campaign's steps in the order given and returns the
+// new first step. stepIDs must name every step once
+// ([ErrCodeInvalidStepOrder]), so a retry writes the same result. Each
+// position keeps its wait, so a move changes which step goes out at each
+// point, not when. It is refused for a sequence with conditions
+// ([ErrCodeStepOrderBranched]), a campaign that has sent
+// ([ErrCodeStepOrderStarted], see [Campaign.StepOrderLocked]), a running
+// campaign ([ErrCodeStepOrderCampaignActive]: pause it first), and a new
+// first email without a subject ([ErrCodeStepOrderNoSubject]).
+//
+// Scope: PermWriteCampaigns; the member needs the manage-campaigns
+// permission.
+func (s *CampaignService) ReorderSteps(ctx context.Context, id string, stepIDs []string, opts ...RequestOption) (*Step, *Response, error) {
+	if stepIDs == nil {
+		stepIDs = []string{}
+	}
+	body := struct {
+		StepIDs []string `json:"step_ids"`
+	}{StepIDs: stepIDs}
+	return send[Step](ctx, s.client.patch, "campaigns/"+url.PathEscape(id)+"/steps/reorder", body, opts)
 }
 
 // UpdateStepLayout persists the canvas coordinates of a campaign's steps. It is

@@ -5,17 +5,33 @@ grouped by release and version numbers use semantic versioning.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-06
+## [0.4.0] - 2026-12-13
 
 Reconciles the SDK with the current v1 API: social accounts on LinkedIn,
 Instagram, WhatsApp, Telegram and Facebook, the Premium pool warmup tier, the
-domain and mailbox store,
+domain and mailbox store with Cloudflare DNS connections, CompanyEnrich
+research, campaign step reordering,
 campaign lead review, agencies, client reports, tool migrations, the
 Partnership mailbox connect API, the lead finder, inbox placement, CRM mode
 with Salesforce, Apollo and Clay, mailbox and contact imports, the reauth
 family, and the newer realtime events. Three changes are breaking.
 
 ### Changed
+
+- Inbox vendors: `EmailService.ListVendors`, `VendorMailboxes` and
+  `ImportVendorMailboxes`, and mailbox imports' `ListImports` and
+  `ImportRows`, are documented as taking an API key or OAuth token with
+  `PermWriteEmails`, not only a session. A key limited to some mailboxes is
+  refused with `ErrCodeAPIKeyMailboxLimited`, and an import from a key or
+  token may not carry `SharedPassword`
+  (`ErrCodeMailboxVendorImportCredentialRequiresSession`).
+- `MailboxImportRow.Fields` is documented as nil for an API key or OAuth
+  token; only a dashboard session receives a row's uploaded fields.
+- `gateway.TaskProgressEvent.Status` is documented with the
+  `gateway.TaskStatus*` constants, which include `TaskStatusDeferred` (a send
+  held back before it left; nothing was sent).
+- `ContactVerificationOverview.Provider` is documented as an open set that
+  includes `cleanmylist` and `mailveri`.
 
 - `ErrCodeEmptyStepBody` is documented as also covering a social message,
   InMail, comment or voice note step with nothing to send.
@@ -66,6 +82,10 @@ family, and the newer realtime events. Three changes are breaking.
 
 ### Fixed
 
+- `ConsentInfo` decodes `withheld_scopes`, `organization_name`, `verified`
+  and `self_registered`, which `OAuthAppService.AuthorizeDetails` returned
+  but the SDK dropped.
+
 - `Error.Error()` printed an empty message for a status with no standard text
   and no body, such as the 499 the server answers when the caller hung up. It
   now says "Client Closed Request" or "unexpected status".
@@ -74,6 +94,56 @@ family, and the newer realtime events. Three changes are breaking.
   reads `file`, so every upload failed.
 
 ### Added
+
+- `CompanyEnrichService` (`Client.CompanyEnrich`): `Query` runs one
+  CompanyEnrich operation (the `CompanyEnrich*` constants) through a
+  connected account, and `EnrichContact` saves the profile fields it finds on
+  an existing contact. `ProviderCompanyEnrich`, and the twelve
+  `ErrCodeCompanyEnrich*` codes.
+- Store, Cloudflare DNS connections: `StoreService.LookupDomain`,
+  `ChangeConnection`, `ListCloudflareAccounts`, `ConnectCloudflareAccount`,
+  `StartCloudflareSignIn` and `DisconnectCloudflareAccount`.
+  `StoreConnectCloudflare`, `StoreConnectDomainParams.CloudflareAccountID`,
+  `StoreDomainConnection.DNSProvider` and `RecordsCheck`. The
+  `ErrCodeCloudflare*` codes and `ErrCodeConnectionUnchangeable`.
+- `StoreSignIn.AppPassword`, `IMAP`, `SMTP`, `TOTPSecret`, `TOTPCode` and
+  `TOTPExpiresAt`.
+- `CampaignService.ReorderSteps` (`PATCH /campaigns/:id/steps/reorder`),
+  `Campaign.StepOrderLocked`, and `ErrCodeInvalidStepOrder`,
+  `ErrCodeStepOrderNoSubject`, `ErrCodeStepOrderBranched`,
+  `ErrCodeStepOrderStarted` and `ErrCodeStepOrderCampaignActive`.
+- `StopOnCompanyReply` on `Campaign`, `CampaignCreateParams` and
+  `CampaignUpdateParams`.
+- Linked GraphKit workspaces as an inbox vendor:
+  `EmailService.StartGraphKitVendorLink`, `CompleteGraphKitVendorLink` and
+  `SetVendorAutoAdd`, with `MailboxVendorGraphKit`, `MailboxVendor.Link`,
+  `VendorConnection.AutoAdd`, `VendorMailbox.Admin` and `Authorizing`, and
+  `ErrCodeMailboxVendorGraphKitUnavailable` and
+  `ErrCodeMailboxVendorGraphKitNotLinked`.
+- OAuth launch consent: `OAuthAppService.RevokeAuthorizedAppLaunch` and
+  `RevokeWorkspaceAuthorizationLaunch`, `AuthorizeParams.LaunchCampaigns`,
+  `ConsentInfo.LaunchCampaigns` (`OAuthLaunchOption`), and
+  `LaunchCampaigns` and `SelfRegistered` on `AuthorizedApp` and
+  `LaunchCampaigns` on `WorkspaceAuthorization`.
+- `ContactService.CustomFieldsWithFilterTypes`, which also returns the filter
+  types the server offers, and the `FilterNotEqual` and `FilterNotContains`
+  match modes.
+- `Email.ExternalWarmup` and `EmailUpdateParams.ExternalWarmup`.
+- `ViewMailboxImport` with its `MailboxImportViewLayout`.
+- `ProviderMailVeri`.
+- Send diagnostics `SendCodeSendNotDue`, `SendCodeSendNotStarted`,
+  `SendCodeThreadParentUnsent` and `SendCodeThreadParentUnconfirmed`.
+- Error codes the server already returns: the pool link refusals
+  (`ErrCodePoolLinkClosed`, `ErrCodePoolLinkSubscriptionRequired`,
+  `ErrCodePoolLinkCleartextMailbox`, `ErrCodePoolLinkInstanceURL`,
+  `ErrCodePoolLinkRemovalInProgress`), `ErrCodeCloudWarmupNotApplied`,
+  `ErrCodeMailboxCloudUnenrollFailed`, the refused mailbox connects
+  (`ErrCodeMailboxAuthRefused`, `ErrCodeMailboxUnreachable`,
+  `ErrCodeMailboxTLSFailed`, `ErrCodeMailboxServerDeclined`), the lead CC
+  refusals (`ErrCodeLeadCC*`), `ErrCodeLeadSyncTargetNotFound`,
+  `ErrCodeContactEmailTaken`, `ErrCodeAIGenerationFailed`,
+  `ErrCodeCLIAuthScopes`, `ErrCodeCLIAuthScopesRole` and
+  `ErrCodeIdempotencyKeyRequired`.
 
 - `SocialService` (`Client.Social`) for the `/social` API: status and the
   channel catalog, linking a GraphKit workspace, the connect quote and connect

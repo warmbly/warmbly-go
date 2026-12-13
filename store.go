@@ -166,8 +166,13 @@ const (
 	// records it serves today are copied over.
 	StoreConnectNameservers StoreConnectionMethod = "nameservers"
 	// StoreConnectManual leaves DNS at the current provider, where the
-	// customer adds the records in [StoreDomain.DNS].
+	// customer adds the records in [StoreDomain.DNS]. A domain whose DNS is in
+	// Cloudflare is refused with [ErrCodeCloudflareConnectRequired].
 	StoreConnectManual StoreConnectionMethod = "manual"
+	// StoreConnectCloudflare leaves DNS in the workspace's Cloudflare account
+	// ([StoreService.ListCloudflareAccounts]), where Warmbly writes the
+	// records itself. It needs a CloudflareAccountID.
+	StoreConnectCloudflare StoreConnectionMethod = "cloudflare"
 )
 
 // StoreConnectionStatus is how far a connected domain is connected. The set
@@ -595,6 +600,69 @@ type StoreDomainConnection struct {
 	CheckedAt *time.Time            `json:"checked_at"`
 	// CurrentNameservers is what public DNS showed at the last check.
 	CurrentNameservers []string `json:"current_nameservers"`
+	// DNSProvider is who serves the domain's DNS when the customer hosts it;
+	// nil when unknown or on Warmbly's nameservers.
+	DNSProvider *StoreDNSProvider `json:"dns_provider"`
+	// RecordsCheck is the last check of records added by hand; nil for any
+	// other method.
+	RecordsCheck *StoreRecordsCheck `json:"records_check"`
+}
+
+// StoreDNSProvider is who serves a domain's DNS.
+type StoreDNSProvider struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Connect is "cloudflare" when Warmbly can write the records there
+	// itself ([StoreConnectCloudflare]); nil otherwise.
+	Connect *string `json:"connect"`
+	// HelpURL is the provider's guide to adding a record.
+	HelpURL *string `json:"help_url"`
+}
+
+// StoreRecordsCheck is the last public DNS check of records added by hand.
+type StoreRecordsCheck struct {
+	// Status is "ok", or says records are missing. The set is open.
+	Status    string     `json:"status"`
+	Missing   int        `json:"missing"`
+	CheckedAt *time.Time `json:"checked_at"`
+}
+
+// StoreDomainLookup is a domain's DNS host before it is connected, from
+// [StoreService.LookupDomain].
+type StoreDomainLookup struct {
+	Domain      string            `json:"domain"`
+	Nameservers []string          `json:"nameservers"`
+	DNSProvider *StoreDNSProvider `json:"dns_provider"`
+	// RecommendedMethod is the way to connect it. The set is open.
+	RecommendedMethod StoreConnectionMethod `json:"recommended_method"`
+	// ExistingID is set when the workspace has the domain already.
+	ExistingID *string `json:"existing_id"`
+}
+
+// StoreCloudflareAccount is a Cloudflare account the workspace connected.
+// Its token is never returned.
+type StoreCloudflareAccount struct {
+	ID string `json:"id"`
+	// Kind says how it was connected, such as by token or by sign-in. The
+	// set is open.
+	Kind        string `json:"kind"`
+	AccountName string `json:"account_name"`
+	// Status is open.
+	Status    string    `json:"status"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// StoreCloudflareSignIn is Cloudflare's consent page for granting an account.
+type StoreCloudflareSignIn struct {
+	AuthorizeURL string `json:"authorize_url"`
+}
+
+// StoreMailServer is a mail server a purchased mailbox signs in to.
+type StoreMailServer struct {
+	Host string `json:"host"`
+	Port int    `json:"port"`
+	// Security is the transport security, such as "ssl" or "starttls".
+	Security string `json:"security"`
 }
 
 // StoreDNSConflict is a record that blocks mail. Mailboxes cannot be bought
@@ -720,6 +788,18 @@ type StoreConnectDomainParams struct {
 	Domain string `json:"domain"`
 	// Method defaults to [StoreConnectNameservers] when empty.
 	Method StoreConnectionMethod `json:"method,omitempty"`
+	// CloudflareAccountID is a [StoreCloudflareAccount.ID], required for
+	// [StoreConnectCloudflare].
+	CloudflareAccountID string `json:"cloudflare_account_id,omitempty"`
+}
+
+// StoreChangeConnectionParams moves a connected domain to Cloudflare or to
+// nameservers.
+type StoreChangeConnectionParams struct {
+	// Method is [StoreConnectCloudflare] or [StoreConnectNameservers].
+	Method StoreConnectionMethod `json:"method"`
+	// CloudflareAccountID is required for [StoreConnectCloudflare].
+	CloudflareAccountID string `json:"cloudflare_account_id,omitempty"`
 }
 
 // StoreDNSRecordParams adds a DNS record.
@@ -789,6 +869,16 @@ type StoreSignIn struct {
 	// AdminConsoleURL is set for the domain's admin mailbox, whose sign-in
 	// opens the Google Workspace or Microsoft 365 admin console.
 	AdminConsoleURL *string `json:"admin_console_url"`
+	// AppPassword is what IMAP and SMTP accept for a Google mailbox; empty
+	// when the provider takes Password.
+	AppPassword string           `json:"app_password"`
+	IMAP        *StoreMailServer `json:"imap"`
+	SMTP        *StoreMailServer `json:"smtp"`
+	// TOTPSecret, TOTPCode and TOTPExpiresAt are the mailbox's two-step
+	// sign-in, when it has one.
+	TOTPSecret    *string    `json:"totp_secret"`
+	TOTPCode      *string    `json:"totp_code"`
+	TOTPExpiresAt *time.Time `json:"totp_expires_at"`
 }
 
 func storePath(parts ...string) string {
@@ -942,6 +1032,67 @@ func (s *StoreService) TransferOut(ctx context.Context, id string, opts ...Reque
 // Scope: PermManageStore; the member needs the manage-emails permission.
 func (s *StoreService) ConnectDomain(ctx context.Context, params *StoreConnectDomainParams, opts ...RequestOption) (*StoreDomain, *Response, error) {
 	return send[StoreDomain](ctx, s.client.post, storePath("domains", "connect"), params, opts)
+}
+
+// LookupDomain names the DNS host of a domain about to be connected and the
+// recommended way to connect it. It changes nothing.
+//
+// Scope: PermManageStore; the member needs the manage-emails permission.
+func (s *StoreService) LookupDomain(ctx context.Context, domain string, opts ...RequestOption) (*StoreDomainLookup, *Response, error) {
+	q := url.Values{"domain": {domain}}
+	return fetch[StoreDomainLookup](ctx, s.client, withQuery(storePath("domains", "lookup"), q), opts)
+}
+
+// ChangeConnection moves a connected domain to the workspace's Cloudflare
+// account or to Warmbly's nameservers, and returns the domain. A domain that
+// cannot switch that way now fails with [ErrCodeConnectionUnchangeable].
+//
+// Scope: PermManageStore; the member needs the manage-emails permission.
+func (s *StoreService) ChangeConnection(ctx context.Context, id string, params *StoreChangeConnectionParams, opts ...RequestOption) (*StoreDomain, *Response, error) {
+	if params == nil {
+		params = &StoreChangeConnectionParams{}
+	}
+	return send[StoreDomain](ctx, s.client.post, storeDomainPath(id, "connection"), params, opts)
+}
+
+// ListCloudflareAccounts returns the Cloudflare accounts the workspace
+// connected, where Warmbly writes a connected domain's records itself. The
+// list is not paginated.
+//
+// Scope: PermManageStore; the member needs the manage-emails permission.
+func (s *StoreService) ListCloudflareAccounts(ctx context.Context, opts ...RequestOption) ([]StoreCloudflareAccount, *Response, error) {
+	return fetchData[StoreCloudflareAccount](ctx, s.client, storePath("cloudflare-accounts"), opts)
+}
+
+// ConnectCloudflareAccount connects a Cloudflare account by a scoped API
+// token (the "Edit zone DNS" template) and answers 201 with it. A token
+// Cloudflare refuses fails with [ErrCodeCloudflareTokenInvalid].
+//
+// Scope: PermManageStore; the member needs the manage-emails permission.
+func (s *StoreService) ConnectCloudflareAccount(ctx context.Context, apiToken string, opts ...RequestOption) (*StoreCloudflareAccount, *Response, error) {
+	body := map[string]string{"api_token": apiToken}
+	return send[StoreCloudflareAccount](ctx, s.client.post, storePath("cloudflare-accounts"), body, opts)
+}
+
+// StartCloudflareSignIn returns Cloudflare's consent page for granting an
+// account instead of pasting a token. returnTo is the dashboard path the
+// browser comes back to, starting with "/app/"; anything else returns to the
+// domains page. It fails with [ErrCodeCloudflareSignInUnavailable] when
+// signing in is not offered.
+//
+// Scope: PermManageStore; the member needs the manage-emails permission.
+func (s *StoreService) StartCloudflareSignIn(ctx context.Context, returnTo string, opts ...RequestOption) (*StoreCloudflareSignIn, *Response, error) {
+	body := map[string]string{"return_to": returnTo}
+	return send[StoreCloudflareSignIn](ctx, s.client.post, storePath("cloudflare-accounts", "sign-in"), body, opts)
+}
+
+// DisconnectCloudflareAccount removes a Cloudflare account. One a domain is
+// still connected through fails with [ErrCodeCloudflareInUse]. The server
+// answers 204.
+//
+// Scope: PermManageStore; the member needs the manage-emails permission.
+func (s *StoreService) DisconnectCloudflareAccount(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
+	return s.client.delete(ctx, storePath("cloudflare-accounts", url.PathEscape(id)), opts...)
 }
 
 // CheckConnection looks for a connected domain's nameservers or records now

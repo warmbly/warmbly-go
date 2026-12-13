@@ -55,7 +55,9 @@ const (
 	// linked instance's allowance.
 	ErrCodeDomainRedirectLimit = "domain_redirect_limit"
 	// ErrCodeMailboxVendorDomainUnsupported refuses a vendor forwarding or
-	// tracking call the vendor's API cannot do for the domain.
+	// tracking call the vendor's API cannot do for the domain, and
+	// [EmailService.SetVendorAutoAdd] on a vendor other than a linked GraphKit
+	// workspace.
 	ErrCodeMailboxVendorDomainUnsupported = "mailbox_vendor_domain_unsupported"
 )
 

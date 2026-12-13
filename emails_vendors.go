@@ -14,8 +14,13 @@ import (
 // [MailboxVendor.SignsIn] is set can also sign in again as its Google
 // mailboxes so they reconnect in place.
 //
-// Every route here is session only (an API key is refused) and needs the
-// manage-emails permission ([OrgPermManageEmails]). Instances without the
+// Listing vendor accounts, listing their mailboxes and importing them also
+// take an API key or OAuth token with [PermWriteEmails]; an API key limited to
+// some mailboxes is refused there with [ErrCodeAPIKeyMailboxLimited], and an
+// import from anything but a dashboard session may carry no credential
+// ([ErrCodeMailboxVendorImportCredentialRequiresSession]): each password is
+// read from the vendor. Every other route here is session only. All of them
+// need the manage-emails permission ([OrgPermManageEmails]). Instances without the
 // feature answer 404. A connection made from an agency's vendor account
 // answers only that agency's staff ([ErrCodeAgencyVendorStaffOnly]) and has
 // its key changed at the agency ([ErrCodeAgencyVendorManaged]).
@@ -49,7 +54,22 @@ const (
 	// connection matches (404), or more than [MaxVendorReconnectMailboxes]
 	// were named (400).
 	ErrCodeMailboxVendorReconnectNone = "mailbox_vendor_reconnect_none"
+	// ErrCodeMailboxVendorImportCredentialRequiresSession is the 403 for an
+	// API key or OAuth token import that names shared_password or any other
+	// credential.
+	ErrCodeMailboxVendorImportCredentialRequiresSession = "mailbox_vendor_import_credential_requires_session"
+	// ErrCodeMailboxVendorGraphKitUnavailable is the 503 when this instance
+	// cannot link a GraphKit workspace.
+	ErrCodeMailboxVendorGraphKitUnavailable = "mailbox_vendor_graphkit_unavailable"
+	// ErrCodeMailboxVendorGraphKitNotLinked: the GraphKit link session was not
+	// approved, so nothing was linked.
+	ErrCodeMailboxVendorGraphKitNotLinked = "mailbox_vendor_graphkit_not_linked"
 )
+
+// MailboxVendorGraphKit is the [MailboxVendor.ID] of a linked GraphKit
+// workspace. It takes no API key: start it with
+// [EmailService.StartGraphKitVendorLink].
+const MailboxVendorGraphKit = "graphkit"
 
 // MaxVendorReconnectMailboxes is the most mailboxes one
 // [EmailService.ReconnectVendorMailboxes] call reconnects.
@@ -76,6 +96,9 @@ type MailboxVendor struct {
 	// SignsIn is a vendor that can sign in again as its Google mailboxes, so
 	// they reconnect in place ([EmailService.ReconnectVendorMailboxes]).
 	SignsIn bool `json:"signs_in"`
+	// Link is a vendor connected by approving a link on its site rather than
+	// by a key ([EmailService.StartGraphKitVendorLink]).
+	Link bool `json:"link,omitempty"`
 }
 
 // VendorConnection is an inbox vendor account the workspace imports from. Its
@@ -96,6 +119,16 @@ type VendorConnection struct {
 	// AgencyConnectionID is the agency vendor account the connection was
 	// made from, when it was.
 	AgencyConnectionID *string `json:"agency_connection_id,omitempty"`
+	// AutoAdd imports the account's new mailboxes as they appear. Only a
+	// linked GraphKit workspace offers it ([EmailService.SetVendorAutoAdd]).
+	AutoAdd bool `json:"auto_add"`
+}
+
+// VendorLinkStart is the vendor's page where the customer approves linking a
+// workspace.
+type VendorLinkStart struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // VendorMailbox is one mailbox in a vendor account, as the picker shows it.
@@ -110,7 +143,12 @@ type VendorMailbox struct {
 	// Workspace names the vendor workspace holding the mailbox, when it has
 	// several.
 	Workspace string `json:"workspace,omitempty"`
-	Connected bool   `json:"connected"`
+	// Admin is the domain's administrator mailbox, where the vendor says so.
+	Admin bool `json:"admin,omitempty"`
+	// Authorizing is a mailbox the vendor is still authorizing Warmbly on;
+	// it connects once that is done.
+	Authorizing bool `json:"authorizing,omitempty"`
+	Connected   bool `json:"connected"`
 	// EmailAccountID is the connected mailbox, when Connected.
 	EmailAccountID *string `json:"email_account_id,omitempty"`
 }
@@ -186,7 +224,7 @@ func (s *EmailService) VendorCatalog(ctx context.Context, opts ...RequestOption)
 // ListVendors returns the workspace's connected vendor accounts, never their
 // keys. The list is not paginated.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) ListVendors(ctx context.Context, opts ...RequestOption) ([]VendorConnection, *Response, error) {
 	return fetchData[VendorConnection](ctx, s.client, "emails/vendors", opts)
 }
@@ -221,7 +259,7 @@ func (s *EmailService) DeleteVendor(ctx context.Context, id string, opts ...Requ
 // VendorMailboxes lists the mailboxes held in a vendor account, with whether
 // each is already connected. The list is not paginated.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) VendorMailboxes(ctx context.Context, id string, opts ...RequestOption) ([]VendorMailbox, *Response, error) {
 	return fetchData[VendorMailbox](ctx, s.client, vendorPath(id, "mailboxes"), opts)
 }
@@ -229,14 +267,45 @@ func (s *EmailService) VendorMailboxes(ctx context.Context, id string, opts ...R
 // ImportVendorMailboxes starts a background import of the picked vendor
 // mailboxes and returns it, answering 201. The credentials are read from the
 // vendor as each row is worked. Follow it with [EmailService.GetImport].
-// Repeating the call updates what the first connected.
+// Repeating the call updates what the first connected. An API key or OAuth
+// token must leave [MailboxImportOptions.SharedPassword] empty.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) ImportVendorMailboxes(ctx context.Context, id string, params *VendorImportParams, opts ...RequestOption) (*MailboxImport, *Response, error) {
 	if params == nil {
 		params = &VendorImportParams{}
 	}
 	return send[MailboxImport](ctx, s.client.post, vendorPath(id, "import"), params, opts)
+}
+
+// StartGraphKitVendorLink opens GraphKit's page where the customer picks a
+// workspace and approves Warmbly. Send the browser to [VendorLinkStart.URL],
+// then finish with [EmailService.CompleteGraphKitVendorLink].
+//
+// Session only; needs the manage-emails permission.
+func (s *EmailService) StartGraphKitVendorLink(ctx context.Context, opts ...RequestOption) (*VendorLinkStart, *Response, error) {
+	return send[VendorLinkStart](ctx, s.client.post, "emails/vendors/graphkit/link", nil, opts)
+}
+
+// CompleteGraphKitVendorLink records the GraphKit workspace approved in the
+// link session as a vendor account and returns it. An unapproved session
+// fails with [ErrCodeMailboxVendorGraphKitNotLinked].
+//
+// Session only; needs the manage-emails permission.
+func (s *EmailService) CompleteGraphKitVendorLink(ctx context.Context, sessionID string, opts ...RequestOption) (*VendorConnection, *Response, error) {
+	body := map[string]string{"session_id": sessionID}
+	return send[VendorConnection](ctx, s.client.post, "emails/vendors/graphkit/link/complete", body, opts)
+}
+
+// SetVendorAutoAdd turns on or off importing a vendor account's new mailboxes
+// as they appear, and returns the account. Only a linked GraphKit workspace
+// offers it; other vendors fail with
+// [ErrCodeMailboxVendorDomainUnsupported].
+//
+// Session only; needs the manage-emails permission.
+func (s *EmailService) SetVendorAutoAdd(ctx context.Context, id string, enabled bool, opts ...RequestOption) (*VendorConnection, *Response, error) {
+	body := map[string]bool{"enabled": enabled}
+	return send[VendorConnection](ctx, s.client.put, vendorPath(id, "auto-add"), body, opts)
 }
 
 // ReconnectVendorMailboxes has the vendor sign in again as the connection's

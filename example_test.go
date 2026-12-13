@@ -194,3 +194,27 @@ func ExampleSocialService_ListConversations() {
 		fmt.Println(conv.ID, msg.Status)
 	}
 }
+
+func ExampleStoreService_LookupDomain() {
+	client, _ := warmbly.New(warmbly.WithAPIKey("wmbly_..."))
+	ctx := context.Background()
+
+	lookup, _, err := client.Store.LookupDomain(ctx, "acme.com")
+	if err != nil {
+		log.Fatal(err)
+	}
+	params := &warmbly.StoreConnectDomainParams{Domain: lookup.Domain, Method: lookup.RecommendedMethod}
+	if lookup.RecommendedMethod == warmbly.StoreConnectCloudflare {
+		// Warmbly writes the records in the workspace's Cloudflare account.
+		accounts, _, err := client.Store.ListCloudflareAccounts(ctx)
+		if err != nil || len(accounts) == 0 {
+			log.Fatal("connect a Cloudflare account first: ", err)
+		}
+		params.CloudflareAccountID = accounts[0].ID
+	}
+	domain, _, err := client.Store.ConnectDomain(ctx, params)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(domain.ID)
+}

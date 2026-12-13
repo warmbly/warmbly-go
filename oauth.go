@@ -119,6 +119,22 @@ type AuthorizedApp struct {
 	Scopes       uint64     `json:"scopes"`
 	AuthorizedAt time.Time  `json:"authorized_at"`
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	// SelfRegistered marks a client that registered itself (RFC 7591), which
+	// is how MCP agents connect.
+	SelfRegistered bool `json:"self_registered"`
+	// LaunchCampaigns is true when the member let the app start and pause
+	// campaigns. Withdraw it with [OAuthAppService.RevokeAuthorizedAppLaunch].
+	LaunchCampaigns bool `json:"launch_campaigns"`
+}
+
+// OAuthLaunchOption is the consent screen's choice to let an app launch
+// campaigns.
+type OAuthLaunchOption struct {
+	// Allowed is false when the member's role cannot launch campaigns, so
+	// the app cannot either.
+	Allowed bool `json:"allowed"`
+	// Default is the option's starting state.
+	Default bool `json:"default"`
 }
 
 // ConsentInfo is what a consent screen renders: who is asking, for what, and
@@ -130,9 +146,25 @@ type ConsentInfo struct {
 	LogoURL     string `json:"logo_url"`
 	WebsiteURL  string `json:"website_url"`
 	RedirectURI string `json:"redirect_uri"`
-	// Scopes are the human-readable scope names being requested.
+	// Scopes are the human-readable scope names approving grants: the
+	// request narrowed to the approving member's role.
 	Scopes []string `json:"scopes"`
-	State  string   `json:"state"`
+	// WithheldScopes were requested but fall outside the member's role, so
+	// they are not granted.
+	WithheldScopes []string `json:"withheld_scopes"`
+	State          string   `json:"state"`
+	// OrganizationName is the workspace that receives the grant.
+	OrganizationName string `json:"organization_name"`
+	// Verified is a registered app the instance's operators feature in the
+	// directory.
+	Verified bool `json:"verified"`
+	// SelfRegistered is a client that registered itself (RFC 7591), so
+	// nobody vouches for its name.
+	SelfRegistered bool `json:"self_registered"`
+	// LaunchCampaigns is the launch option and its default; nil when this
+	// client cannot be offered it. Send the member's choice in
+	// [AuthorizeParams.LaunchCampaigns].
+	LaunchCampaigns *OAuthLaunchOption `json:"launch_campaigns,omitempty"`
 }
 
 // AuthorizeParams approves a consent request and mints an authorization code.
@@ -149,6 +181,10 @@ type AuthorizeParams struct {
 	// a public client.
 	CodeChallenge       string `json:"code_challenge,omitempty"`
 	CodeChallengeMethod string `json:"code_challenge_method,omitempty"`
+	// LaunchCampaigns is the member's choice to let the app start and pause
+	// campaigns; nil takes [OAuthLaunchOption.Default]. When it is false,
+	// leave send_campaigns out of Scope too.
+	LaunchCampaigns *bool `json:"launch_campaigns,omitempty"`
 }
 
 // List returns the workspace's registered OAuth applications.
@@ -404,6 +440,14 @@ func (s *OAuthAppService) RevokeAuthorizedApp(ctx context.Context, applicationID
 	return s.client.delete(ctx, "oauth/authorized-apps/"+url.PathEscape(applicationID), opts...)
 }
 
+// RevokeAuthorizedAppLaunch withdraws the caller's consent for an
+// application to launch campaigns, keeping it connected: send_campaigns is
+// removed from their grants for the app. It succeeds when there is nothing to
+// remove. Session only.
+func (s *OAuthAppService) RevokeAuthorizedAppLaunch(ctx context.Context, applicationID string, opts ...RequestOption) (*Response, error) {
+	return s.client.delete(ctx, "oauth/authorized-apps/"+url.PathEscape(applicationID)+"/launch", opts...)
+}
+
 // WorkspaceAuthorization is one member's live authorization of an
 // application in the workspace, as the people who manage the workspace's
 // credentials see it.
@@ -420,6 +464,9 @@ type WorkspaceAuthorization struct {
 	Scopes       uint64     `json:"scopes"`
 	AuthorizedAt time.Time  `json:"authorized_at"`
 	LastUsedAt   *time.Time `json:"last_used_at,omitempty"`
+	// LaunchCampaigns is true when the member let the app start and pause
+	// campaigns.
+	LaunchCampaigns bool `json:"launch_campaigns"`
 }
 
 // WorkspaceAuthorizations lists every member's live application
@@ -446,6 +493,14 @@ func (s *OAuthAppService) WorkspaceAuthorizations(ctx context.Context, opts ...R
 // manage-settings organization permission.
 func (s *OAuthAppService) RevokeWorkspaceAuthorization(ctx context.Context, applicationID, userID string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, "oauth/workspace-authorizations/"+url.PathEscape(applicationID)+"/members/"+url.PathEscape(userID), opts...)
+}
+
+// RevokeWorkspaceAuthorizationLaunch withdraws one member's consent for an
+// application to launch campaigns, keeping the app connected. It succeeds
+// when there is nothing to remove. Session-only; needs the manage-API-keys or
+// manage-settings organization permission.
+func (s *OAuthAppService) RevokeWorkspaceAuthorizationLaunch(ctx context.Context, applicationID, userID string, opts ...RequestOption) (*Response, error) {
+	return s.client.delete(ctx, "oauth/workspace-authorizations/"+url.PathEscape(applicationID)+"/members/"+url.PathEscape(userID)+"/launch", opts...)
 }
 
 // --- dynamic client registration (RFC 7591) ---

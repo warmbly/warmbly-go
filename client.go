@@ -99,6 +99,9 @@ type Client struct {
 	Salesforce *SalesforceService
 	// Apollo manages a connected Apollo account's lists, imports and enrichment.
 	Apollo *ApolloService
+	// CompanyEnrich runs company and people research through a connected
+	// CompanyEnrich account.
+	CompanyEnrich *CompanyEnrichService
 	// Clay manages a connected Clay workspace's inbound defaults and table.
 	Clay *ClayService
 	// Automations manages event-triggered flows across those connections.
@@ -230,6 +233,7 @@ func New(opts ...Option) (*Client, error) {
 	c.Integrations = (*IntegrationService)(&c.common)
 	c.Salesforce = (*SalesforceService)(&c.common)
 	c.Apollo = (*ApolloService)(&c.common)
+	c.CompanyEnrich = (*CompanyEnrichService)(&c.common)
 	c.Clay = (*ClayService)(&c.common)
 	c.Automations = (*AutomationService)(&c.common)
 	c.LeadSync = (*LeadSyncService)(&c.common)

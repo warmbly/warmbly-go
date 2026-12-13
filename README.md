@@ -183,11 +183,12 @@ fmt.Println(created.ID)
 | `client.Leads` | The lead finder: company and people search, enrichment and verified addresses |
 | `client.Placement` | Inbox placement tests, batches and scheduled campaign monitors |
 | `client.EmailImages` | Images hosted for use in email bodies |
-| `client.Store` | Buying domains and Google Workspace or Microsoft 365 mailboxes, connected domains, DNS records |
+| `client.Store` | Buying domains and Google Workspace or Microsoft 365 mailboxes, connected domains (by nameservers, records or the workspace's Cloudflare account), DNS records |
 | `client.Social` | Social accounts on LinkedIn, Instagram, WhatsApp, Telegram and Facebook: connecting, LinkedIn lead search and imports, conversations |
 | `client.Reports` | Client reports: previews, share links and email schedules |
 | `client.ToolMigrations` | Bringing campaigns, leads, mailboxes and blocklists over from another outreach tool |
 | `client.Salesforce` / `Apollo` / `Clay` | Provider-specific sync, imports and enrichment for those integrations |
+| `client.CompanyEnrich` | Company and people research through a connected CompanyEnrich account, and contact enrichment |
 | `client.Assistant` | The AI assistant's sessions, approvals and tool policies |
 | `client.Agency` | Agencies: staff, client workspaces, the shared send pool and AI balance, cross-client inbox, purchases, billing, brand and agency API keys |
 | `client.Webhooks` | Endpoints, the event catalog, and the delivery log |
