@@ -391,7 +391,8 @@ type MailboxImportRow struct {
 	// EmailAccountID is the mailbox the row connected or updated.
 	EmailAccountID *string `json:"email_account_id,omitempty"`
 	Retryable      bool    `json:"retryable"`
-	// Fields are the row's non-secret values as uploaded.
+	// Fields are the row's non-secret values as uploaded. Only a dashboard
+	// session receives them; they are nil for an API key or OAuth token.
 	Fields    map[string]string `json:"fields"`
 	UpdatedAt time.Time         `json:"updated_at"`
 }
@@ -485,7 +486,9 @@ func (s *EmailService) CreateImport(ctx context.Context, params *MailboxImportPa
 // ListImports returns a page of the workspace's recent mailbox imports,
 // newest first, leaving out dismissed ones. The page size is capped at 100.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission. An
+// API key limited to some mailboxes is refused with
+// [ErrCodeAPIKeyMailboxLimited].
 func (s *EmailService) ListImports(ctx context.Context, params *ListOptions, opts ...RequestOption) (*Page[MailboxImport], error) {
 	q := make(url.Values)
 	params.apply(q)
@@ -501,9 +504,12 @@ func (s *EmailService) GetImport(ctx context.Context, id string, opts ...Request
 }
 
 // ImportRows returns a page of an import's rows, optionally narrowed by state
-// and cause. The page size is capped at 200.
+// and cause. The page size is capped at 200. Only a dashboard session sees
+// [MailboxImportRow.Fields]; an API key or OAuth token gets them empty.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission. An
+// API key limited to some mailboxes is refused with
+// [ErrCodeAPIKeyMailboxLimited].
 func (s *EmailService) ImportRows(ctx context.Context, id string, params *MailboxImportRowsParams, opts ...RequestOption) (*Page[MailboxImportRow], error) {
 	return listJSON[MailboxImportRow](ctx, s.client, "emails/imports/"+url.PathEscape(id)+"/rows", params.values(), opts...)
 }
