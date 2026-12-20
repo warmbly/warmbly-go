@@ -56,6 +56,9 @@ type UniboxThread struct {
 	// Labels are the conversation labels on the thread. They share the
 	// category registry with contact tags.
 	Labels []MiniCategory `json:"labels,omitempty"`
+	// AIDraftSkipReason says why the inbox agent wrote no draft for the
+	// message; nil when it did not skip it.
+	AIDraftSkipReason *string `json:"ai_draft_skip_reason,omitempty"`
 }
 
 // UniboxMessage is a single message, as returned by [UniboxService.Get] and by
@@ -226,6 +229,18 @@ type ScheduledSend struct {
 	ThreadID string `json:"thread_id,omitempty"`
 }
 
+// Read filters for [UniboxListParams.ReadState].
+const (
+	UniboxReadStateRead   = "read"
+	UniboxReadStateUnread = "unread"
+)
+
+// Orders for [UniboxListParams.Sort].
+const (
+	UniboxSortNewest = "newest"
+	UniboxSortOldest = "oldest"
+)
+
 // UniboxListParams filters and paginates the unified inbox.
 type UniboxListParams struct {
 	ListOptions
@@ -240,8 +255,20 @@ type UniboxListParams struct {
 	// Folder narrows to one canonical folder (a Folder* constant). Empty
 	// searches every folder except spam and trash; an unknown value is a 400.
 	Folder string
-	// Unseen restricts to threads with unread messages.
+	// Unseen set to true restricts to threads with unread messages, and set
+	// to false to threads with none. ReadState, when set, wins.
 	Unseen *bool
+	// ReadState is [UniboxReadStateRead] or [UniboxReadStateUnread]; empty
+	// applies no read filter beyond Unseen.
+	ReadState string
+	// Sort is [UniboxSortNewest] (the default) or [UniboxSortOldest].
+	Sort string
+	// WaitingOnMe restricts to conversations waiting on a reply from the
+	// workspace. It works only on the Inbox or a mailbox view: combined with
+	// another Folder, Direction, Subject, From, Address or AwaitingReply it
+	// answers 400 [ErrCodeInvalidFilter]. An older
+	// server ignores it; [UniboxService.ListWaitingOnMe] cannot be ignored.
+	WaitingOnMe *bool
 	// AwaitingReply restricts to threads whose latest message you sent.
 	AwaitingReply *bool
 	// AgentDrafts restricts to threads with a pending inbox-agent draft.
@@ -276,7 +303,16 @@ func (p *UniboxListParams) values() url.Values {
 	setNonEmpty(q, "address", p.Address)
 	setNonEmpty(q, "direction", p.Direction)
 	setNonEmpty(q, "folder", p.Folder)
-	setBool(q, "unseen", p.Unseen)
+	switch {
+	case p.ReadState != "":
+		q.Set("read_state", p.ReadState)
+	case p.Unseen != nil && *p.Unseen:
+		q.Set("unseen", "true")
+	case p.Unseen != nil:
+		q.Set("read_state", UniboxReadStateRead)
+	}
+	setNonEmpty(q, "sort", p.Sort)
+	setBool(q, "waiting_on_me", p.WaitingOnMe)
 	setBool(q, "awaiting_reply", p.AwaitingReply)
 	setBool(q, "agent_drafts", p.AgentDrafts)
 	setBool(q, "uncategorized", p.Uncategorized)
@@ -494,6 +530,16 @@ func (s *UniboxService) List(ctx context.Context, params *UniboxListParams, opts
 	return listJSON[UniboxThread](ctx, s.client, "unibox", params.values(), opts...)
 }
 
+// ListWaitingOnMe is [UniboxService.List] restricted to conversations waiting
+// on a reply from the workspace, on a route an older server answers with 404
+// instead of ignoring the filter. The same filter limits as
+// [UniboxListParams.WaitingOnMe] apply. Needs the read_unibox scope.
+func (s *UniboxService) ListWaitingOnMe(ctx context.Context, params *UniboxListParams, opts ...RequestOption) (*Page[UniboxThread], error) {
+	q := params.values()
+	q.Del("waiting_on_me")
+	return listJSON[UniboxThread](ctx, s.client, "unibox/waiting-on-me", q, opts...)
+}
+
 // UnseenCount returns how many unread messages there are, across the workspace
 // or in a single mailbox when emailID is set.
 func (s *UniboxService) UnseenCount(ctx context.Context, emailID string, opts ...RequestOption) (int, *Response, error) {
@@ -540,8 +586,12 @@ func (s *UniboxService) ThreadLabels(ctx context.Context, threadID string, opts 
 
 // SetThreadLabels replaces a thread's conversation labels wholesale, which
 // makes it idempotent. Labels are contact categories; manage them with
-// [GroupService].
+// [GroupService]. A nil or empty categoryIDs clears the labels.
 func (s *UniboxService) SetThreadLabels(ctx context.Context, threadID string, categoryIDs []string, opts ...RequestOption) ([]MiniCategory, *Response, error) {
+	if categoryIDs == nil {
+		// The server requires the list; null is refused.
+		categoryIDs = []string{}
+	}
 	body := struct {
 		ThreadID    string   `json:"thread_id"`
 		CategoryIDs []string `json:"category_ids"`
@@ -640,10 +690,21 @@ func (s *UniboxService) AgentDrafts(ctx context.Context, opts ...RequestOption) 
 	return fetchData[AgentDraft](ctx, s.client, "unibox/agent-drafts", opts)
 }
 
+// ThreadAgentDrafts returns every pending inbox-agent draft in one
+// conversation, with no 100-draft cap. Needs the read_unibox scope.
+func (s *UniboxService) ThreadAgentDrafts(ctx context.Context, threadID string, opts ...RequestOption) ([]AgentDraft, *Response, error) {
+	q := url.Values{"thread_id": {threadID}}
+	return fetchData[AgentDraft](ctx, s.client, withQuery("unibox/agent-drafts", q), opts)
+}
+
 // ApproveAgentDraft sends an agent draft through the normal reply path,
 // optionally replacing its body first. Approval is claimed before the send, so
 // two concurrent approvals can never double-send; the loser gets a 409. If the
-// send itself fails the draft returns to pending so it can be retried.
+// send itself fails the draft returns to pending so it can be retried, unless
+// the saved send could not be canceled: then the draft stays claimed and the
+// call answers 409 [ErrCodeDraftSendUncertain]. Check Scheduled and Sent
+// before replying again. A restricted member needs access to every mailbox in
+// the conversation.
 func (s *UniboxService) ApproveAgentDraft(ctx context.Context, id, body string, opts ...RequestOption) (*SendResult, *Response, error) {
 	req := struct {
 		Body string `json:"body,omitempty"`

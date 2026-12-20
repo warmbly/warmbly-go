@@ -5,19 +5,57 @@ grouped by release and version numbers use semantic versioning.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-13
+## [0.4.0] - 2026-12-20
 
 Reconciles the SDK with the current v1 API: social accounts on LinkedIn,
 Instagram, WhatsApp, Telegram and Facebook, the Premium pool warmup tier, the
 domain and mailbox store with Cloudflare DNS connections, CompanyEnrich
-research, campaign step reordering,
-campaign lead review, agencies, client reports, tool migrations, the
+research, campaign step reordering and linked step appends, bulk campaign
+and lead actions, team management over API keys, the GraphKit workspace
+connection, managed placement tests, campaign lead review, agencies, client reports, tool migrations, the
 Partnership mailbox connect API, the lead finder, inbox placement, CRM mode
 with Salesforce, Apollo and Clay, mailbox and contact imports, the reauth
 family, and the newer realtime events. Three changes are breaking.
 
 ### Changed
 
+- `BillingService.SetPremiumPool` takes a `*PremiumPoolSetParams` (`Size` and
+  `ExpectedChargeCents`) instead of a bare size, because choosing or leaving
+  Unlimited now has to confirm the charge the buyer was shown. The Premium
+  pool sells 250 slots and Unlimited (`PremiumPoolUnlimited`); `Block` and
+  `BlockCents` are kept for older clients only.
+- `EmailService.CompleteGraphKitVendorLink` takes a
+  `*VendorLinkCompleteParams`, which adds `MailboxLinkAccount` for a
+  per-account link.
+- Mailbox sources now take an API key or OAuth token, not only a session,
+  and the godoc names each method's scope: mailbox imports, domain-wide
+  grants, sending domains and inbox vendors (`PermReadEmails` to read,
+  `PermWriteEmails` to change, `PermConnectEmails` to hand over a
+  credential), and `EmailService.Signin` (`PermReadEmails`). Only
+  `StartMicrosoftGrant`, `FinishMicrosoftGrant`, `StartGraphKitVendorLink`,
+  `StartGraphKitVendorAccount` and `DownloadImportFailures` stay
+  session-only. A key or token with `PermConnectEmails` may send
+  `SharedPassword` on a vendor import.
+- Members, roles, invitations and member access on `OrganizationService` take
+  an API key with `PermReadTeam` or `PermManageTeam`; the godoc says so.
+- The mailbox connect routes (`ConnectMailbox*`, sign-in links) are
+  documented as open to every plan. `partnership_plan_required` now only
+  refuses saving a workspace's own mailbox OAuth app. `PermConnectEmails` may
+  be granted to a third-party OAuth app; `PermAppGrantable` leaves out
+  `PermManageTeam` instead.
+- `PermReadOnly` adds `PermReadTeam`, and `PermFullAccess` adds
+  `PermManageTeam` and `PermGraphKit`, matching the server's presets.
+- `OutreachService.Update` is documented as merging into the stored settings:
+  blocks and fields the SDK does not model keep their values, and an unknown
+  field name answers 400.
+- `StoreConnectManual` is deprecated: a new manual connect answers 422
+  `ErrCodeConnectMethodUnavailable`. Domains already connected that way keep
+  working. `RemoveDomain` also refuses a domain with subdomains.
+- Automatic reload: `AutoReloadParams.AmountUSD` is the least a reload adds,
+  at least $10 when enabled, and may be at or below the threshold.
+- `AgencyRef.CanLeave` is always true on current servers, and
+  `OrganizationService.LeaveAgency` lets an owner who also owns the agency
+  leave.
 - Inbox vendors: `EmailService.ListVendors`, `VendorMailboxes` and
   `ImportVendorMailboxes`, and mailbox imports' `ListImports` and
   `ImportRows`, are documented as taking an API key or OAuth token with
@@ -82,6 +120,16 @@ family, and the newer realtime events. Three changes are breaking.
 
 ### Fixed
 
+- `BillingService.PremiumPool` and `SetPremiumPool` ask for the current
+  catalog (`?catalog=2`). Without it the server reports nothing for sale.
+- `UniboxListParams.Unseen` set to false asked for nothing; it now asks for
+  read threads only (`read_state=read`).
+- `UniboxService.SetThreadLabels` with a nil slice sent `null`, which the
+  server now refuses; it sends `[]` to clear the labels.
+- `ReplyIntentSettings` carries `CRMTaskIntents`, `HoldOnOutOfOffice`,
+  `OutOfOfficeHoldDays` and `StopAllCampaignsOnReply`, which
+  `OutreachService.Get` returned but the SDK dropped.
+
 - `ConsentInfo` decodes `withheld_scopes`, `organization_name`, `verified`
   and `self_registered`, which `OAuthAppService.AuthorizeDetails` returned
   but the SDK dropped.
@@ -95,6 +143,66 @@ family, and the newer realtime events. Three changes are breaking.
 
 ### Added
 
+- Bulk campaign actions: `CampaignService.BulkStart`, `BulkStop` and
+  `BulkDelete` (`CampaignBulkParams`, up to 100 campaigns), and
+  `BulkPauseLeads` and `BulkResumeLeads` (`CampaignLeadBulkHoldParams`, up to
+  500 leads). Each answers a `BulkMailboxResponse` row per campaign or lead.
+  They need `PermBulkCampaigns` beside the single route's scope.
+- `CampaignService.AppendStep` (`POST /campaigns/:id/steps/append`) adds a
+  step after the last one and links them in one transaction.
+- `EmailService.BulkUpdate` (`POST /emails/bulk/update`) applies one update
+  body to up to 500 mailboxes.
+- `EmailService.CreateMicrosoftConsentLink` (`MicrosoftConsentLink`): a
+  single-use link through which a Microsoft 365 administrator approves a
+  grant without a Warmbly session.
+- GraphKit: `EmailService.PrepareGraphKitVendorLink` (`VendorLinkPrepared`),
+  `StartGraphKitVendorAccount` and `VendorMailboxPage`
+  (`VendorMailboxPageParams`, with the available counts);
+  `VendorConnection.GraphKitAccount`, `VendorMailbox.ViaConnection` and
+  `ImportID`, and `VendorImportParams.NewOnly` and `AllNonAdmin`.
+  `SocialService.GraphKitConnection` (`GraphKitConnection`, the
+  `GraphKitReason*` constants), `StartGraphKitLink` and
+  `CompleteGraphKitLink`, and `SocialStatus.Stale`.
+- `EmailService.CheckCertificates` and `ConfirmCertificates`
+  (`ConfirmCertificatesParams`) for an SMTP/IMAP mailbox's TLS pins.
+- `ContactService.Email` reads one sent email's mailbox copy without
+  marking it read.
+- Unibox: `UniboxService.ListWaitingOnMe`, `ThreadAgentDrafts`, and
+  `UniboxListParams.Sort`, `ReadState` and `WaitingOnMe` (with the
+  `UniboxSort*` and `UniboxReadState*` constants);
+  `UniboxThread.AIDraftSkipReason`.
+- `OutreachService.Merge` (`PATCH /outreach/settings/merge`) changes only the
+  named settings.
+- `AuthService.SetSendPreferences` (`SendPreferences`) with
+  `DraftOnEmptyReply`, and `User.DraftOnEmptyReply`.
+- `Organization.AILanguage` and `InboxAgentAllReplies`, and both on
+  `OrganizationUpdateParams`. `Group.ClearOnReply`, and on
+  `GroupCreateParams` and `GroupUpdateParams`.
+- OAuth reviewed consent: `ConsentInfo.Issuer`, `OrganizationID` and
+  `RequiresAllScopes`, and `AuthorizeParams.OrganizationID` and `Issuer`,
+  which make `Authorize` send the reviewed form.
+- Managed placement: `PlacementPanelManaged`,
+  `PlacementService.OverviewForSender`, `PlacementOverview.Managed` and
+  `ManagedEnabled`, `PlacementTestParams.GapMinutes`, and `GapMinutes`,
+  `ManagedIncomplete` and `ManagedProviders` on `PlacementTest`.
+- Premium pool: `PremiumPool.Unlimited` and `CurrentChargeCents`, and
+  `PremiumPoolSizeOffer.Unlimited` and `BusinessDiscount`.
+- Store: `StoreStatus`, `StoreQuote` and `StoreOrder`
+  `AfterFirstYearIncreaseMicros`, `StoreOrder.MailboxCount` and
+  `RecurringMonthlyMicros`, `StoreMailbox.AfterFirstYearMonthlyMicros` and
+  `FailureReason` (`StoreFailureDomainInUse`), `StoreDomain.ParentDomain` and
+  `StoreConnectSubdomain`.
+- `AutoReloadState.StoreManaged` and `MinimumUSD`; `Agency.CanAddClients`;
+  `WarmupPlacementReport.FirstConversations` (`FirstConversationPlacement`).
+- Webhooks: `EventThreadArchived` with `ThreadArchivedPayload`, and
+  `Webhook.ManagedBy` for a GraphKit connection's callback.
+- Scopes `PermReadTeam`, `PermManageTeam` and `PermGraphKit`.
+- Error codes `ErrCodeDraftSendUncertain`, `ErrCodeMailboxImportInProgress`,
+  `ErrCodePlacementDailyBudget`, `ErrCodePlacementManagedUnavailable`,
+  `ErrCodePlacementManagedCopy`, `ErrCodeAgencyPlanRequired`,
+  `ErrCodeAgencyClientOnTrial` and `ErrCodeConnectMethodUnavailable`, and
+  `ReasonIdempotencyInProgress` for the `conflict` a still-running
+  idempotent request answers.
 - `CompanyEnrichService` (`Client.CompanyEnrich`): `Query` runs one
   CompanyEnrich operation (the `CompanyEnrich*` constants) through a
   connected account, and `EnrichContact` saves the profile fields it finds on

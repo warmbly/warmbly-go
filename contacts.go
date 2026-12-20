@@ -1433,6 +1433,14 @@ func (s *ContactService) Emails(ctx context.Context, id string, opts ...RequestO
 	return fetchData[ContactSentEmail](ctx, s.client, "contacts/"+url.PathEscape(id)+"/emails", opts)
 }
 
+// Email returns the mailbox copy of one email sent to a contact, with its
+// body, without marking it read. taskID is a [ContactSentEmail.TaskID]. A
+// message that is not the contact's, or outside the caller's mailboxes or
+// campaigns, answers 404. Needs the read_contacts and read_unibox scopes.
+func (s *ContactService) Email(ctx context.Context, id, taskID string, opts ...RequestOption) (*UniboxMessage, *Response, error) {
+	return fetch[UniboxMessage](ctx, s.client, "contacts/"+url.PathEscape(id)+"/emails/"+url.PathEscape(taskID), opts)
+}
+
 // Timeline returns the first page of the contact's merged activity feed, newest
 // first, using the server default of 50 events. Use
 // [ContactService.ListTimeline] to page through the whole feed.

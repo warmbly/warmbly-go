@@ -35,6 +35,12 @@ const (
 	PlacementPanelInstance  = "instance"
 	PlacementPanelWorkspace = "workspace"
 	PlacementPanelCloud     = "cloud"
+	// PlacementPanelManaged sends four copies to each of Google Workspace and
+	// Microsoft 365 on the hosted managed panel. A managed test is manual,
+	// plain text with tracking off, and takes no seed IDs, contact or HTML;
+	// Families may only name google_workspace and microsoft_365. Its Results
+	// are always empty.
+	PlacementPanelManaged = "managed"
 )
 
 // Tracking choices when a test is created.
@@ -290,6 +296,12 @@ type PlacementTest struct {
 	Error  string `json:"error,omitempty"`
 	// Pace is [PlacementPaceSpaced] or [PlacementPaceQuick].
 	Pace string `json:"pace"`
+	// GapMinutes is the spacing of a spaced managed test.
+	GapMinutes int `json:"gap_minutes,omitempty"`
+	// ManagedIncomplete reports a managed test that could not cover every
+	// provider, and ManagedProviders the providers it covered.
+	ManagedIncomplete bool     `json:"managed_incomplete,omitempty"`
+	ManagedProviders  []string `json:"managed_providers,omitempty"`
 	// CreditsCharged and CreditsRefunded are the legacy credit figures for
 	// what the test cost past the monthly free allowance; ChargedUSD and
 	// RefundedUSD are the same in dollars. A paid test is settled once it
@@ -417,6 +429,11 @@ type PlacementOverview struct {
 	WorkspaceSeeds int              `json:"workspace_seeds"`
 	SeedsPerTest   int              `json:"seeds_per_test"`
 	SpacingSeconds int              `json:"spacing_seconds"`
+	// ManagedEnabled reports whether the instance offers the managed panel.
+	ManagedEnabled bool `json:"managed_enabled"`
+	// Managed is the managed panel for one sender, set only by
+	// [PlacementService.OverviewForSender] while ManagedEnabled.
+	Managed *PlacementPanel `json:"managed,omitempty"`
 }
 
 // PlacementSeed is one of the workspace's mailboxes as a seed candidate.
@@ -682,6 +699,10 @@ type PlacementTestParams struct {
 	Families []string `json:"families,omitempty"`
 	// Pace is [PlacementPaceSpaced] (default) or [PlacementPaceQuick].
 	Pace string `json:"pace,omitempty"`
+	// GapMinutes spaces a [PlacementPanelManaged] test sent with
+	// [PlacementPaceSpaced]: 5 to 60, default 10. Any other test refuses it
+	// with 400.
+	GapMinutes *int `json:"gap_minutes,omitempty"`
 	// MaxUSD is the most you agree to pay for a test past the monthly free
 	// allowance. Leave it nil to agree to nothing: a paid test is then
 	// refused.
@@ -789,6 +810,19 @@ func placementSend[T any](ctx context.Context, verb bodyVerb, path string, body 
 // its monthly allowance is left. Needs the read_analytics scope.
 func (s *PlacementService) Overview(ctx context.Context, opts ...RequestOption) (*PlacementOverview, *Response, error) {
 	out, resp, err := placementFetch[PlacementOverview](ctx, s.client, "placement/overview", opts)
+	if err != nil {
+		return nil, resp, err
+	}
+	return &out, resp, nil
+}
+
+// OverviewForSender is [PlacementService.Overview] with the managed panel
+// filled in for one sending mailbox ([PlacementOverview.Managed]). A key
+// that cannot send from the mailbox gets 403. Needs the read_analytics
+// scope.
+func (s *PlacementService) OverviewForSender(ctx context.Context, senderAccountID string, opts ...RequestOption) (*PlacementOverview, *Response, error) {
+	q := url.Values{"sender_account_id": {senderAccountID}}
+	out, resp, err := placementFetch[PlacementOverview](ctx, s.client, withQuery("placement/overview", q), opts)
 	if err != nil {
 		return nil, resp, err
 	}

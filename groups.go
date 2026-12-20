@@ -36,12 +36,18 @@ type GroupOrder struct {
 type GroupCreateParams struct {
 	Title string `json:"title"`
 	Color string `json:"color,omitempty"`
+	// ClearOnReply makes a category a label that clears itself when a reply
+	// arrives. Only categories store it.
+	ClearOnReply *bool `json:"clear_on_reply,omitempty"`
 }
 
 // GroupUpdateParams renames or recolors a group. Nil fields are unchanged.
 type GroupUpdateParams struct {
 	Title *string `json:"title,omitempty"`
 	Color *string `json:"color,omitempty"`
+	// ClearOnReply is [GroupCreateParams.ClearOnReply]. Only categories
+	// store it.
+	ClearOnReply *bool `json:"clear_on_reply,omitempty"`
 }
 
 // Create adds a group, appended to the end of the set.

@@ -82,6 +82,10 @@ type Agency struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	OwnerUserID string `json:"owner_user_id"`
+	// CanAddClients reports whether the agency may create or attach client
+	// workspaces: a plan is in force, or the instance does not bill
+	// agencies. Without it those calls answer 402 [ErrCodeAgencyPlanRequired].
+	CanAddClients bool `json:"can_add_clients"`
 	// PlanID is the subscribed agency plan; nil before checkout.
 	PlanID *string `json:"plan_id,omitempty"`
 	// Status is the subscription lifecycle state: "active", "trialing",
@@ -460,7 +464,9 @@ func (s *AgencyService) Clients(ctx context.Context, agencyID string, opts ...Re
 }
 
 // CreateClient creates a new client workspace under the agency. Pass
-// [WithIdempotencyKey] to make a retry safe.
+// [WithIdempotencyKey] to make a retry safe. Before the agency has a plan in
+// force it answers 402 [ErrCodeAgencyPlanRequired]; see
+// [Agency.CanAddClients].
 //
 // Scope: [PermAgencyManageClients].
 func (s *AgencyService) CreateClient(ctx context.Context, agencyID string, params *AgencyClientCreateParams, opts ...RequestOption) (*AgencyClient, *Response, error) {
@@ -469,7 +475,10 @@ func (s *AgencyService) CreateClient(ctx context.Context, agencyID string, param
 
 // AttachClient brings an existing workspace the caller owns into the agency.
 // A workspace with its own paid subscription, or one already in an agency,
-// is refused. Pass [WithIdempotencyKey] to make a retry safe.
+// is refused, as is one still on its own free trial (409
+// [ErrCodeAgencyClientOnTrial]) and any attach before the agency has a plan
+// in force (402 [ErrCodeAgencyPlanRequired]). Pass [WithIdempotencyKey] to
+// make a retry safe.
 //
 // Scope: [PermAgencyManageClients]; a session needs a recent sign-in.
 func (s *AgencyService) AttachClient(ctx context.Context, agencyID, organizationID string, opts ...RequestOption) (*AgencyClient, *Response, error) {

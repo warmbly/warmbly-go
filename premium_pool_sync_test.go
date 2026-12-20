@@ -23,7 +23,7 @@ func TestPremiumPoolSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.method != "GET" || got.path != "/v1/subscription/premium-pool" || got.rawQuery != "" {
+	if got.method != "GET" || got.path != "/v1/subscription/premium-pool" || got.rawQuery != "catalog=2" {
 		t.Fatalf("PremiumPool request = %+v", got)
 	}
 	if !pool.Available || !pool.Purchasable || pool.Size != 500 || pool.Included != 250 || pool.Effective != 500 || pool.Admitted != 120 ||
@@ -34,12 +34,30 @@ func TestPremiumPoolSync(t *testing.T) {
 
 	got = recordedRequest{}
 	c = emailFixtureClient(t, 200, status, &got)
-	if _, _, err := c.Billing.SetPremiumPool(ctx, 0); err != nil {
+	if _, _, err := c.Billing.SetPremiumPool(ctx, &PremiumPoolSetParams{}); err != nil {
 		t.Fatal(err)
 	}
 	// size is bound as *int with binding:"required": a zero size must still be sent.
-	if got.method != "PUT" || got.path != "/v1/subscription/premium-pool" || strings.TrimSpace(got.body) != `{"size":0}` {
+	if got.method != "PUT" || got.path != "/v1/subscription/premium-pool" || got.rawQuery != "catalog=2" || strings.TrimSpace(got.body) != `{"size":0}` {
 		t.Fatalf("SetPremiumPool request = %+v", got)
+	}
+
+	// Choosing Unlimited confirms the charge the buyer was shown.
+	unlimited := `{"available":true,"purchasable":true,"size":2147483647,"included":250,"effective":2147483647,"unlimited":true,"current_charge_cents":35000,` +
+		`"admitted":120,"qualifying":140,"yearly":false,"share_cap":0,"sizes":[{"mailboxes":250,"unlimited":false,"monthly_cents":14900,"yearly_cents":149000,"charge_cents":0,"business_discount":false,"included":true},` +
+		`{"mailboxes":2147483647,"unlimited":true,"monthly_cents":50000,"yearly_cents":500000,"charge_cents":35000,"business_discount":true,"included":false}],"block":10000,"block_cents":149000}`
+	got = recordedRequest{}
+	c = emailFixtureClient(t, 200, unlimited, &got)
+	charge := int64(35000)
+	pool, _, err = c.Billing.SetPremiumPool(ctx, &PremiumPoolSetParams{Size: PremiumPoolUnlimited, ExpectedChargeCents: &charge})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(got.body) != `{"size":2147483647,"expected_charge_cents":35000}` {
+		t.Fatalf("SetPremiumPool body = %s", got.body)
+	}
+	if !pool.Unlimited || pool.CurrentChargeCents != 35000 || !pool.Sizes[1].Unlimited || !pool.Sizes[1].BusinessDiscount || pool.Sizes[1].Mailboxes != PremiumPoolUnlimited {
+		t.Fatalf("unlimited pool = %+v", pool)
 	}
 
 	got = recordedRequest{}
@@ -157,9 +175,9 @@ func TestDecemberShapesSync(t *testing.T) {
 	if PermReadSocial != 1<<34 || PermManageSocial != 1<<35 {
 		t.Fatalf("social bits = %d, %d", PermReadSocial, PermManageSocial)
 	}
-	// The server's full access preset leaves out CONNECT_EMAILS, which the
-	// SDK's PermFullAccess carries as every scope it knows.
-	if PermReadOnly != 21475524639 || PermFullAccess&^PermConnectEmails != 65548582911 {
+	// The server's presets now carry the team, GraphKit and CONNECT_EMAILS
+	// scopes, so they equal the SDK's.
+	if PermReadOnly != 21475524639|1<<36 || PermFullAccess != 65548582911|1<<24|1<<36|1<<37|1<<38 {
 		t.Fatalf("presets = %d, %d", PermReadOnly, PermFullAccess)
 	}
 	if AuditEntitySocialAccount != "social_account" || AuditEntitySocialLink != "social_link" || AuditEntityLinkedInSavedSearch != "linkedin_saved_search" {

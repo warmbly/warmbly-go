@@ -7,14 +7,14 @@ import (
 	"time"
 )
 
-// Partnership connect tools. The routes under emails/connect and
-// emails/oauth-apps belong to the Partnership plan: a workspace on another
-// plan is refused with a 403 carrying the code "partnership_plan_required".
-// They connect mailboxes by credentials a partner already holds, hand out
-// single-use sign-in links, and keep the workspace's own Google and Microsoft
-// OAuth clients. Client connect links (emails/client-links) are open to every
-// plan and let a client connect mailboxes into the workspace without an
-// account.
+// Mailbox connect tools. The routes under emails/connect connect mailboxes by
+// credentials the caller already holds and hand out single-use sign-in links;
+// they work on every plan and need the CONNECT_EMAILS scope. The routes under
+// emails/oauth-apps keep the workspace's own Google and Microsoft OAuth
+// clients, which are part of the Partnership plan: saving one on another plan
+// is refused with a 403 carrying the code "partnership_plan_required". Client
+// connect links (emails/client-links) let a client connect mailboxes into the
+// workspace without an account.
 
 // MaxMailboxGrantBulkRows is the most sign-ins one
 // [EmailService.ConnectMailboxOAuthBulk] call accepts.
@@ -48,7 +48,7 @@ type MailboxConnectWarmup struct {
 }
 
 // ConnectSMTPIMAPParams connects one SMTP/IMAP mailbox through the
-// Partnership connect API and optionally starts its warmup.
+// connect API and optionally starts its warmup.
 type ConnectSMTPIMAPParams struct {
 	Email string `json:"email"`
 	Name  string `json:"name,omitempty"`
@@ -92,7 +92,7 @@ type ConnectOAuthBulkParams struct {
 	Warmup *MailboxConnectWarmup `json:"warmup,omitempty"`
 }
 
-// ConnectedMailbox is the answer to a single Partnership connect.
+// ConnectedMailbox is the answer to a single mailbox connect.
 type ConnectedMailbox struct {
 	Mailbox Email `json:"mailbox"`
 	// Renewed is true when a handed-over sign-in renewed a mailbox the
@@ -288,11 +288,11 @@ type WarmupFilterTag struct {
 }
 
 // ConnectMailboxSMTPIMAP connects one SMTP/IMAP mailbox through the
-// Partnership connect API, validating both legs live, and starts its warmup
+// connect API, validating both legs live, and starts its warmup
 // when params.Warmup asks for it. It answers 201; read
 // [ConnectedMailbox.WarmupNote] for a warmup that could not start. Requires
 // the CONNECT_EMAILS scope, the manage-emails permission and a selected
-// organization on the Partnership plan.
+// organization.
 func (s *EmailService) ConnectMailboxSMTPIMAP(ctx context.Context, params *ConnectSMTPIMAPParams, opts ...RequestOption) (*ConnectedMailbox, *Response, error) {
 	return send[ConnectedMailbox](ctx, s.client.post, "emails/connect/smtp-imap", params, opts)
 }
@@ -300,7 +300,7 @@ func (s *EmailService) ConnectMailboxSMTPIMAP(ctx context.Context, params *Conne
 // ConnectMailboxSMTPIMAPBulk connects up to [MaxSMTPIMAPBulkRows] SMTP/IMAP
 // mailboxes with one warmup setting. Like
 // [EmailService.ConnectSMTPIMAPBulk] it always answers 200 with a status per
-// row. Requires the CONNECT_EMAILS scope and the Partnership plan.
+// row. Requires the CONNECT_EMAILS scope.
 func (s *EmailService) ConnectMailboxSMTPIMAPBulk(ctx context.Context, params *ConnectSMTPIMAPBulkParams, opts ...RequestOption) (*MailboxBulkResult, *Response, error) {
 	return send[MailboxBulkResult](ctx, s.client.post, "emails/connect/smtp-imap/bulk", params, opts)
 }
@@ -309,7 +309,7 @@ func (s *EmailService) ConnectMailboxSMTPIMAPBulk(ctx context.Context, params *C
 // completed. It answers 201 for a new mailbox and 200 with
 // [ConnectedMailbox.Renewed] set when it renewed one the workspace already
 // had; check the Response status code or Renewed to tell them apart. Requires
-// the CONNECT_EMAILS scope and the Partnership plan.
+// the CONNECT_EMAILS scope.
 func (s *EmailService) ConnectMailboxOAuth(ctx context.Context, params *ConnectOAuthParams, opts ...RequestOption) (*ConnectedMailbox, *Response, error) {
 	return send[ConnectedMailbox](ctx, s.client.post, "emails/connect/oauth", params, opts)
 }
@@ -317,21 +317,20 @@ func (s *EmailService) ConnectMailboxOAuth(ctx context.Context, params *ConnectO
 // ConnectMailboxOAuthBulk hands over up to [MaxMailboxGrantBulkRows]
 // sign-ins with one warmup setting. It always answers 200 with a status per
 // sign-in, so read [MailboxGrantBulkResult.Summary] and each row. Requires the
-// CONNECT_EMAILS scope and the Partnership plan.
+// CONNECT_EMAILS scope.
 func (s *EmailService) ConnectMailboxOAuthBulk(ctx context.Context, params *ConnectOAuthBulkParams, opts ...RequestOption) (*MailboxGrantBulkResult, *Response, error) {
 	return send[MailboxGrantBulkResult](ctx, s.client.post, "emails/connect/oauth/bulk", params, opts)
 }
 
 // CreateConnectLink mints a single-use sign-in link for one Gmail or Outlook
 // mailbox. [MailboxConnectLink.URL] is in this response only. Requires the
-// CONNECT_EMAILS scope and the Partnership plan.
+// CONNECT_EMAILS scope.
 func (s *EmailService) CreateConnectLink(ctx context.Context, params *MailboxConnectLinkParams, opts ...RequestOption) (*MailboxConnectLink, *Response, error) {
 	return send[MailboxConnectLink](ctx, s.client.post, "emails/connect/links", params, opts)
 }
 
 // ListConnectLinks returns a page of the workspace's sign-in links, newest
-// first. Limit is 1 to 100 (default 25). Requires the CONNECT_EMAILS scope
-// and the Partnership plan.
+// first. Limit is 1 to 100 (default 25). Requires the CONNECT_EMAILS scope.
 func (s *EmailService) ListConnectLinks(ctx context.Context, params *ListOptions, opts ...RequestOption) (*Page[MailboxConnectLink], error) {
 	q := make(url.Values)
 	params.apply(q)
@@ -339,14 +338,14 @@ func (s *EmailService) ListConnectLinks(ctx context.Context, params *ListOptions
 }
 
 // GetConnectLink returns one sign-in link, without its URL. Requires the
-// CONNECT_EMAILS scope and the Partnership plan.
+// CONNECT_EMAILS scope.
 func (s *EmailService) GetConnectLink(ctx context.Context, id string, opts ...RequestOption) (*MailboxConnectLink, *Response, error) {
 	return fetch[MailboxConnectLink](ctx, s.client, "emails/connect/links/"+url.PathEscape(id), opts)
 }
 
 // RevokeConnectLink ends a sign-in link and returns it; a link that already
 // connected its mailbox is returned as it is. Requires the CONNECT_EMAILS
-// scope and the Partnership plan.
+// scope.
 func (s *EmailService) RevokeConnectLink(ctx context.Context, id string, opts ...RequestOption) (*MailboxConnectLink, *Response, error) {
 	out := new(MailboxConnectLink)
 	resp, err := s.client.call(ctx, http.MethodDelete, "emails/connect/links/"+url.PathEscape(id), nil, out, opts)

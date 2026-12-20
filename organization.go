@@ -13,10 +13,13 @@ import (
 // AI voice profile, its members, custom roles and invitations, plan limits and
 // sending posture, whole-workspace export and import, and the danger zone.
 //
-// These routes are session-only. They accept a JWT obtained from
+// Most of these routes are session-only. They accept a JWT obtained from
 // [AuthService.Login] (pass it with [WithAccessToken] or [WithTokenSource]) and
 // reject a long-lived API key, because organization governance should never sit
-// behind a static credential.
+// behind a static credential. Members, roles, invitations and member access
+// also take an API key: reads with [PermReadTeam] and changes with
+// [PermManageTeam]. No OAuth app holds [PermManageTeam], and ownership,
+// billing and deletion stay session-only.
 type OrganizationService service
 
 // Organization permission bits. A member's effective grant is the bitwise OR
@@ -80,9 +83,12 @@ type Group struct {
 	Title string `json:"title"`
 	Color string `json:"color"`
 	// Position is the group's index in its ordered set.
-	Position  int32     `json:"position"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Position int32 `json:"position"`
+	// ClearOnReply, on a conversation label (a category), removes the label
+	// from a thread when a reply arrives. Nil when not set.
+	ClearOnReply *bool     `json:"clear_on_reply,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // User is a Warmbly user account.
@@ -111,6 +117,9 @@ type User struct {
 	// UndoSendSeconds is how long an instant send is held before it leaves, so
 	// the user can still cancel it.
 	UndoSendSeconds int `json:"undo_send_seconds,omitempty"`
+	// DraftOnEmptyReply reports the shortcut that starts an AI draft from an
+	// empty reply; nil when never set.
+	DraftOnEmptyReply *bool `json:"draft_on_empty_reply,omitempty"`
 
 	// IsAdmin reports platform-admin access; AdminPermissions is the raw
 	// bitmask behind it. Both are only populated on the caller's own profile.
@@ -160,10 +169,16 @@ type Organization struct {
 	ProductDescription string `json:"product_description"`
 	ICPNotes           string `json:"icp_notes"`
 	VoiceProfile       string `json:"voice_profile"`
+	// AILanguage is the default language for AI writing, a mail language
+	// code such as "fr"; empty selects it automatically.
+	AILanguage string `json:"ai_language"`
 
 	// InboxAgentEnabled opts the workspace into the inbox agent, which drafts
 	// a suggested reply on an inbound human reply. It never sends on its own.
 	InboxAgentEnabled bool `json:"inbox_agent_enabled"`
+	// InboxAgentAllReplies extends the agent to replies in other
+	// conversations a workspace mailbox started.
+	InboxAgentAllReplies bool `json:"inbox_agent_all_replies"`
 	// AssistantSharedHistory makes AI assistant conversations visible to every
 	// member with the use-AI permission rather than only their author.
 	AssistantSharedHistory bool `json:"assistant_shared_history"`
@@ -217,9 +232,9 @@ type PartnerManagedRef struct {
 type AgencyRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// CanLeave is false when the workspace's owner also owns the agency; that
-	// owner detaches the workspace from the agency instead of leaving it
-	// (see [OrganizationService.LeaveAgency]).
+	// CanLeave reports whether the workspace's owner may leave the agency.
+	// Current servers always send true, including when that owner also owns
+	// the agency.
 	CanLeave bool `json:"can_leave"`
 }
 
@@ -454,7 +469,12 @@ type OrganizationUpdateParams struct {
 	ICPNotes           *string `json:"icp_notes,omitempty"`
 	VoiceProfile       *string `json:"voice_profile,omitempty"`
 
+	// AILanguage is a supported mail language code, or "" for automatic; an
+	// unsupported code answers 400.
+	AILanguage *string `json:"ai_language,omitempty"`
+
 	InboxAgentEnabled      *bool `json:"inbox_agent_enabled,omitempty"`
+	InboxAgentAllReplies   *bool `json:"inbox_agent_all_replies,omitempty"`
 	AssistantSharedHistory *bool `json:"assistant_shared_history,omitempty"`
 }
 
@@ -821,12 +841,18 @@ func (s *OrganizationService) DeleteAvatar(ctx context.Context, opts ...RequestO
 // --- members ---
 
 // Members returns the workspace's members.
+//
+// Scope: PermReadTeam.
 func (s *OrganizationService) Members(ctx context.Context, opts ...RequestOption) ([]Member, *Response, error) {
 	return fetchData[Member](ctx, s.client, "organization/members", opts)
 }
 
 // Invite invites someone to the workspace by email and returns the pending
 // invitation.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) Invite(ctx context.Context, params *InviteMemberParams, opts ...RequestOption) (*Invitation, *Response, error) {
 	var out struct {
 		Invitation *Invitation `json:"invitation"`
@@ -839,11 +865,19 @@ func (s *OrganizationService) Invite(ctx context.Context, params *InviteMemberPa
 }
 
 // UpdateMember replaces a member's assigned roles.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) UpdateMember(ctx context.Context, id string, params *UpdateMemberParams, opts ...RequestOption) (*Member, *Response, error) {
 	return send[Member](ctx, s.client.patch, "organization/members/"+url.PathEscape(id), params, opts)
 }
 
 // RemoveMember removes a member from the workspace.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) RemoveMember(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, "organization/members/"+url.PathEscape(id), opts...)
 }
@@ -860,21 +894,35 @@ func (s *OrganizationService) TransferOwnership(ctx context.Context, newOwnerUse
 // --- roles ---
 
 // Roles returns the workspace's custom roles.
+//
+// Scope: PermReadTeam.
 func (s *OrganizationService) Roles(ctx context.Context, opts ...RequestOption) ([]Role, *Response, error) {
 	return fetchData[Role](ctx, s.client, "organization/roles", opts)
 }
 
 // CreateRole adds a custom role.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) CreateRole(ctx context.Context, params *RoleCreateParams, opts ...RequestOption) (*Role, *Response, error) {
 	return send[Role](ctx, s.client.post, "organization/roles", params, opts)
 }
 
 // UpdateRole edits a custom role. Changes propagate to every member holding it.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) UpdateRole(ctx context.Context, id string, params *RoleUpdateParams, opts ...RequestOption) (*Role, *Response, error) {
 	return send[Role](ctx, s.client.patch, "organization/roles/"+url.PathEscape(id), params, opts)
 }
 
 // DeleteRole removes a custom role.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) DeleteRole(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, "organization/roles/"+url.PathEscape(id), opts...)
 }
@@ -882,17 +930,26 @@ func (s *OrganizationService) DeleteRole(ctx context.Context, id string, opts ..
 // --- invitations ---
 
 // Invitations returns the workspace's pending invitations.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team.
 func (s *OrganizationService) Invitations(ctx context.Context, opts ...RequestOption) ([]Invitation, *Response, error) {
 	return fetchData[Invitation](ctx, s.client, "organization/invitations", opts)
 }
 
 // CancelInvitation withdraws a pending invitation.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team.
 func (s *OrganizationService) CancelInvitation(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, "organization/invitations/"+url.PathEscape(id), opts...)
 }
 
 // InvitationLink returns the invite token for a pending invitation, so it can
 // be shared out of band. Treat it as a credential: anyone holding it can join.
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team.
 func (s *OrganizationService) InvitationLink(ctx context.Context, id string, opts ...RequestOption) (string, *Response, error) {
 	var out struct {
 		Token string `json:"token"`
@@ -1148,11 +1205,11 @@ func (s *OrganizationService) CancelDeletion(ctx context.Context, reason string,
 // LeaveAgency takes the workspace out of the agency it is a client of
 // ([OrganizationWithLimits.Agency]). Only the workspace's owner may call it
 // (403 "agency_leave_not_owner" otherwise), and it needs a recently confirmed
-// session (see [AuthService.Reauth]). When the owner also owns the agency
-// ([AgencyRef.CanLeave] is false) it is refused with 409
-// "agency_leave_agency_owner"; the workspace is then removed from the
-// agency's own client list instead. A workspace that is no agency's client
-// answers 204 too. Answers 204.
+// session (see [AuthService.Reauth]). An owner who also owns the agency may
+// leave too; older servers refused that with 409
+// [ErrCodeAgencyLeaveAgencyOwner]. Leaving lets a client workspace choose its
+// own plan. A workspace that is no agency's client answers 204 too. Answers
+// 204.
 func (s *OrganizationService) LeaveAgency(ctx context.Context, opts ...RequestOption) (*Response, error) {
 	return s.client.post(ctx, "organization/agency/leave", nil, nil, opts...)
 }

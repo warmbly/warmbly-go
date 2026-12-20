@@ -18,7 +18,11 @@ func TestSyncPermissionValues(t *testing.T) {
 	if PermFullAccess&PermAgencyAll != 0 {
 		t.Error("PermFullAccess must not carry agency scopes")
 	}
-	if PermAppGrantable&(PermAPIKeys|PermConnectEmails) != 0 || PermAppGrantable|PermAPIKeys|PermConnectEmails != PermFullAccess {
+	if PermReadTeam != 1<<36 || PermManageTeam != 1<<37 || PermGraphKit != 1<<38 {
+		t.Fatal("team and GraphKit bit values drifted from the server")
+	}
+	if PermAppGrantable&(PermAPIKeys|PermManageTeam) != 0 || PermAppGrantable|PermAPIKeys|PermManageTeam != PermFullAccess ||
+		PermAppGrantable&PermConnectEmails == 0 {
 		t.Errorf("PermAppGrantable = %d", PermAppGrantable)
 	}
 }

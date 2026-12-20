@@ -83,14 +83,27 @@ type ABTestingSettings struct {
 // ReplyIntentSettings configures keyword-based classification of inbound
 // replies and the actions taken on each class.
 type ReplyIntentSettings struct {
-	Enabled                 bool     `json:"enabled"`
-	PositiveKeywords        []string `json:"positive_keywords"`
-	NegativeKeywords        []string `json:"negative_keywords"`
-	OutOfOfficeKeywords     []string `json:"out_of_office_keywords"`
-	QuestionKeywords        []string `json:"question_keywords"`
-	AutoCreateCRMTask       bool     `json:"auto_create_crm_task"`
+	Enabled             bool     `json:"enabled"`
+	PositiveKeywords    []string `json:"positive_keywords"`
+	NegativeKeywords    []string `json:"negative_keywords"`
+	OutOfOfficeKeywords []string `json:"out_of_office_keywords"`
+	QuestionKeywords    []string `json:"question_keywords"`
+	AutoCreateCRMTask   bool     `json:"auto_create_crm_task"`
+	// CRMTaskIntents narrows AutoCreateCRMTask to these reply intents. Nil
+	// means the server default (human replies only); an empty, non-nil list
+	// means none.
+	CRMTaskIntents          []string `json:"crm_task_intents"`
 	AutoPauseOnNegative     bool     `json:"auto_pause_on_negative"`
 	AutoSuppressOnUnsubWord bool     `json:"auto_suppress_on_unsubscribe_keyword"`
+	// HoldOnOutOfOffice parks a contact's next step while an auto-reply
+	// says they are away, and resumes it when they are back.
+	HoldOnOutOfOffice bool `json:"hold_on_out_of_office"`
+	// OutOfOfficeHoldDays is the hold used when the auto-reply carries no
+	// readable return date. The server clamps it.
+	OutOfOfficeHoldDays int `json:"out_of_office_hold_days"`
+	// StopAllCampaignsOnReply holds a contact in every other campaign they
+	// are a lead of when they reply to one.
+	StopAllCampaignsOnReply bool `json:"stop_all_campaigns_on_reply"`
 }
 
 // SendTimeOptimizationSettings holds each campaign email until the clock
@@ -154,15 +167,35 @@ func (s *OutreachService) Get(ctx context.Context, opts ...RequestOption) (*Outr
 	return fetch[OutreachSettings](ctx, s.client, "outreach/settings", opts)
 }
 
-// Update replaces the organization's advanced outreach settings wholesale, so
-// start from [OutreachService.Get] rather than a zero value. Out-of-range
-// values are clamped rather than refused. The API answers 204 with no body;
-// read the stored result back with Get.
+// Update writes the organization's advanced outreach settings. The server
+// merges what is sent into the stored settings, block by block and field by
+// field, so blocks and fields this SDK does not model keep their values. Every
+// modeled field is sent, so start from [OutreachService.Get] rather than a
+// zero value, or use [OutreachService.Merge] to change a few fields. A field
+// name the server does not know answers 400. Out-of-range values are clamped
+// rather than refused. The API answers 204 with no body; read the stored
+// result back with Get. Needs the manage-settings permission.
 func (s *OutreachService) Update(ctx context.Context, settings *OutreachSettings, opts ...RequestOption) (*Response, error) {
 	body := struct {
 		Settings *OutreachSettings `json:"settings"`
 	}{Settings: settings}
 	return s.client.patch(ctx, "outreach/settings", body, nil, opts...)
+}
+
+// Merge changes only the settings named in patch, keyed as the JSON of
+// [OutreachSettings], for example
+//
+//	map[string]any{"reply_intent": map[string]any{"hold_on_out_of_office": true}}
+//
+// Nested objects merge field by field; a scalar cannot be set to null. An
+// unknown or differently cased name answers 400, and so does a block that is
+// not an object. It targets the merge route, which an older server answers
+// with 404 instead of replacing the settings. The API answers 204.
+func (s *OutreachService) Merge(ctx context.Context, patch map[string]any, opts ...RequestOption) (*Response, error) {
+	body := struct {
+		Settings map[string]any `json:"settings"`
+	}{Settings: patch}
+	return s.client.patch(ctx, "outreach/settings/merge", body, nil, opts...)
 }
 
 // DeliverabilityService ingests deliverability events (bounces, complaints,

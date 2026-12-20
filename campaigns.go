@@ -1250,6 +1250,44 @@ func (s *CampaignService) Start(ctx context.Context, id string, opts ...RequestO
 	return s.StartWithOptions(ctx, id, nil, opts...)
 }
 
+// CampaignBulkParams names the campaigns of a bulk start, stop or delete.
+type CampaignBulkParams struct {
+	// CampaignIDs are at most 100 campaigns; duplicates are ignored. A
+	// campaign the caller cannot reach refuses the whole call with 404.
+	CampaignIDs []string `json:"campaign_ids"`
+	// AcknowledgeListRisk is [CampaignStartParams.AcknowledgeListRisk] for
+	// every campaign of a bulk start.
+	AcknowledgeListRisk bool `json:"acknowledge_list_risk,omitempty"`
+}
+
+// BulkStart starts many campaigns through the single start's checks. The call
+// answers 200 with a row per campaign: a campaign the single route would
+// refuse reports that code in its row. Each started campaign raises its own
+// webhook. Needs the send_campaigns and bulk_campaigns scopes.
+func (s *CampaignService) BulkStart(ctx context.Context, params *CampaignBulkParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	return s.bulk(ctx, "start", params, opts)
+}
+
+// BulkStop stops many campaigns. Stopping sets a state, so a retry converges.
+// Needs the send_campaigns and bulk_campaigns scopes.
+func (s *CampaignService) BulkStop(ctx context.Context, params *CampaignBulkParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	return s.bulk(ctx, "stop", params, opts)
+}
+
+// BulkDelete permanently removes many campaigns, as [CampaignService.Delete]
+// does; one already gone reports not_found in its row. Needs the
+// write_campaigns and bulk_campaigns scopes.
+func (s *CampaignService) BulkDelete(ctx context.Context, params *CampaignBulkParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	return s.bulk(ctx, "delete", params, opts)
+}
+
+func (s *CampaignService) bulk(ctx context.Context, action string, params *CampaignBulkParams, opts []RequestOption) (*BulkMailboxResponse, *Response, error) {
+	if params == nil {
+		params = &CampaignBulkParams{}
+	}
+	return send[BulkMailboxResponse](ctx, s.client.post, "campaigns/bulk/"+action, params, opts)
+}
+
 // StartWithOptions is [CampaignService.Start] with a body; params may be nil,
 // in which case no body is sent.
 func (s *CampaignService) StartWithOptions(ctx context.Context, id string, params *CampaignStartParams, opts ...RequestOption) (*CampaignStatusChange, *Response, error) {
@@ -1414,10 +1452,28 @@ func (s *CampaignService) ListSteps(ctx context.Context, id string, opts ...Requ
 
 // CreateStep appends a blank step to the campaign's sequence. Fill it in with
 // [CampaignService.UpdateStep]. New steps are not connected to anything: wire
-// them in through the previous step's Conditions. A one-time campaign refuses
+// them in through the previous step's Conditions, or use
+// [CampaignService.AppendStep] to add a linked step. A one-time campaign refuses
 // a second email step.
 func (s *CampaignService) CreateStep(ctx context.Context, id string, opts ...RequestOption) (*Step, *Response, error) {
 	return send[Step](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/steps", nil, opts)
+}
+
+// AppendStep adds a step after the campaign's last step and links the last
+// step to it with a single unconditional branch, in one transaction. params
+// fills the new step as [CampaignService.UpdateStep] would and may be nil;
+// with only BodyPlain set, the HTML body is derived from it. It returns the
+// new step; refetch the previous one to see its new branch. A running
+// campaign, or a sequence with branches, an explicit stop or disconnected
+// steps, is refused with 409; use [CampaignService.CreateStep] there. A
+// server without this route answers 404 rather than adding an unlinked step.
+// Needs the write_campaigns scope.
+func (s *CampaignService) AppendStep(ctx context.Context, id string, params *StepUpdateParams, opts ...RequestOption) (*Step, *Response, error) {
+	var body any
+	if params != nil {
+		body = params
+	}
+	return send[Step](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/steps/append", body, opts)
 }
 
 // UpdateStep modifies a step's content, delay, routing or kind.

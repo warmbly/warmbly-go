@@ -165,6 +165,14 @@ type ConsentInfo struct {
 	// client cannot be offered it. Send the member's choice in
 	// [AuthorizeParams.LaunchCampaigns].
 	LaunchCampaigns *OAuthLaunchOption `json:"launch_campaigns,omitempty"`
+	// Issuer and OrganizationID are the API base URL and the workspace the
+	// consent was reviewed for. Copy them into [AuthorizeParams] so the
+	// approval is bound to what the member saw.
+	Issuer         string `json:"issuer,omitempty"`
+	OrganizationID string `json:"organization_id,omitempty"`
+	// RequiresAllScopes is set for an app that cannot use a partial grant:
+	// approving with any scope withheld is refused.
+	RequiresAllScopes bool `json:"requires_all_scopes,omitempty"`
 }
 
 // AuthorizeParams approves a consent request and mints an authorization code.
@@ -185,6 +193,14 @@ type AuthorizeParams struct {
 	// campaigns; nil takes [OAuthLaunchOption.Default]. When it is false,
 	// leave send_campaigns out of Scope too.
 	LaunchCampaigns *bool `json:"launch_campaigns,omitempty"`
+
+	// OrganizationID and Issuer bind the approval to the reviewed workspace
+	// and server ([ConsentInfo.OrganizationID] and [ConsentInfo.Issuer]).
+	// When either is set, [OAuthAppService.Authorize] sends the reviewed
+	// form, which the built-in GraphKit apps and clients identified by a URL
+	// require. A changed workspace or issuer answers invalid_request.
+	OrganizationID string `json:"-"`
+	Issuer         string `json:"-"`
 }
 
 // List returns the workspace's registered OAuth applications.
@@ -409,12 +425,21 @@ func (s *OAuthAppService) AuthorizeDetails(ctx context.Context, query url.Values
 }
 
 // Authorize approves a consent request and returns the URL the browser should
-// be sent to, carrying the authorization code back to the application.
+// be sent to, carrying the authorization code and the iss parameter back to
+// the application.
 func (s *OAuthAppService) Authorize(ctx context.Context, params *AuthorizeParams, opts ...RequestOption) (string, *Response, error) {
 	var out struct {
 		RedirectURL string `json:"redirect_url"`
 	}
-	resp, err := s.client.post(ctx, "oauth/authorize", params, &out, opts...)
+	var body any = params
+	if params != nil && (params.OrganizationID != "" || params.Issuer != "") {
+		body = struct {
+			OrganizationID string           `json:"organization_id"`
+			Issuer         string           `json:"issuer"`
+			Consent        *AuthorizeParams `json:"consent"`
+		}{params.OrganizationID, params.Issuer, params}
+	}
+	resp, err := s.client.post(ctx, "oauth/authorize", body, &out, opts...)
 	if err != nil {
 		return "", resp, err
 	}

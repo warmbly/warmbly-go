@@ -13,8 +13,11 @@ import (
 // uses and the redirect that sends the bare domain to the workspace website,
 // directly or through the inbox vendor holding the domain.
 //
-// Every route here is session only (an API key is refused) and needs the
-// manage-emails permission ([OrgPermManageEmails]). A domain with no mailbox
+// Every route here also takes an API key or OAuth token; reads take
+// [PermReadEmails] and changes [PermWriteEmails]. All of them need the
+// manage-emails permission ([OrgPermManageEmails]), and because a setting
+// covers every mailbox on the domain an API key limited to some mailboxes is
+// refused with [ErrCodeAPIKeyMailboxLimited]. A domain with no mailbox
 // in the workspace answers 404 with [ErrCodeSendingDomainNotInWorkspace].
 
 // Error codes carried in [Error.Code] by sending domain calls.
@@ -320,7 +323,7 @@ func sendingDomainPath(domain string, rest ...string) string {
 // authentication, tracking hosts, redirect and vendor. The list is not
 // paginated.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) ListDomains(ctx context.Context, opts ...RequestOption) ([]SendingDomain, *Response, error) {
 	return fetchData[SendingDomain](ctx, s.client, "emails/domains", opts)
 }
@@ -331,7 +334,7 @@ func (s *EmailService) ListDomains(ctx context.Context, opts ...RequestOption) (
 // one result per domain even when some were refused, so read each row. Each
 // setting is set rather than added, so repeating the call is safe.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) BulkSetupDomains(ctx context.Context, params *BulkDomainSetupParams, opts ...RequestOption) ([]BulkDomainResult, *Response, error) {
 	return sendData[BulkDomainResult](ctx, s.client.post, "emails/domains/bulk", params, opts)
 }
@@ -340,7 +343,7 @@ func (s *EmailService) BulkSetupDomains(ctx context.Context, params *BulkDomainS
 // and what is left to do for it. It answers 400 with
 // [ErrCodeTrackingHostNotConfigured] when this instance has no tracking host.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) TrackingSuggestion(ctx context.Context, domain string, opts ...RequestOption) (*TrackingSuggestion, *Response, error) {
 	return fetch[TrackingSuggestion](ctx, s.client, sendingDomainPath(domain, "tracking-suggestion"), opts)
 }
@@ -349,7 +352,7 @@ func (s *EmailService) TrackingSuggestion(ctx context.Context, domain string, op
 // and returns the verification verdict. An empty host clears it. Repeating
 // the call is safe.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) SetDomainTracking(ctx context.Context, domain, host string, opts ...RequestOption) (*DomainTrackingResult, *Response, error) {
 	body := struct {
 		Host string `json:"host"`
@@ -361,14 +364,14 @@ func (s *EmailService) SetDomainTracking(ctx context.Context, domain, host strin
 // a website and checks it once. The domain keeps its verification token, so a
 // TXT record already published stays valid and repeating the call is safe.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) SetDomainRedirect(ctx context.Context, domain string, params *DomainRedirectParams, opts ...RequestOption) (*DomainRedirect, *Response, error) {
 	return send[DomainRedirect](ctx, s.client.put, sendingDomainPath(domain, "redirect"), params, opts)
 }
 
 // VerifyDomainRedirect checks the redirect's DNS now and returns it.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) VerifyDomainRedirect(ctx context.Context, domain string, opts ...RequestOption) (*DomainRedirect, *Response, error) {
 	return send[DomainRedirect](ctx, s.client.post, sendingDomainPath(domain, "redirect", "verify"), nil, opts)
 }
@@ -376,7 +379,7 @@ func (s *EmailService) VerifyDomainRedirect(ctx context.Context, domain string, 
 // VerifyRedirectWebsite returns the TXT record that proves targetURL's
 // website belongs to the workspace, checked now. Repeating it is safe.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) VerifyRedirectWebsite(ctx context.Context, domain, targetURL string, opts ...RequestOption) (*RedirectWebsite, *Response, error) {
 	body := struct {
 		TargetURL string `json:"target_url"`
@@ -386,7 +389,7 @@ func (s *EmailService) VerifyRedirectWebsite(ctx context.Context, domain, target
 
 // DeleteDomainRedirect removes the domain's redirect. The server answers 204.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) DeleteDomainRedirect(ctx context.Context, domain string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, sendingDomainPath(domain, "redirect"), opts...)
 }
@@ -396,7 +399,7 @@ func (s *EmailService) DeleteDomainRedirect(ctx context.Context, domain string, 
 // URL removes the forwarding where the vendor allows it
 // ([VendorDomainLink.CanUnforward]). Repeating the call is safe.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) SetDomainVendorForwarding(ctx context.Context, domain, targetURL string, opts ...RequestOption) (*VendorDomainLink, *Response, error) {
 	body := struct {
 		URL string `json:"url"`
@@ -409,7 +412,7 @@ func (s *EmailService) SetDomainVendorForwarding(ctx context.Context, domain, ta
 // host is required. Repeating the call is safe: the record is upserted and
 // the host is set rather than added.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) SetDomainVendorTracking(ctx context.Context, domain, host string, opts ...RequestOption) (*DomainTrackingResult, *Response, error) {
 	body := struct {
 		Host string `json:"host"`

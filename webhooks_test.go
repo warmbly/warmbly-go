@@ -344,7 +344,7 @@ func TestWebhookEventCatalogIsDistinct(t *testing.T) {
 		EventWarmupQuarantined, EventWarmupBlocked,
 		EventDeliverabilityBounce, EventDeliverabilityComplaint,
 		EventMeetingBooked, EventMeetingRescheduled, EventMeetingCanceled,
-		EventInboxEmailReceived, EventInboxEmailUpdated, EventInboxEmailDeleted, EventInboxReplyReceived,
+		EventInboxEmailReceived, EventInboxEmailUpdated, EventInboxEmailDeleted, EventInboxReplyReceived, EventThreadArchived,
 		EventContactCreated, EventContactUpdated, EventContactDeleted, EventFormSubmitted,
 		EventBulkOperationStarted, EventBulkOperationCompleted, EventBulkOperationFailed,
 		EventAutomationCreated, EventAutomationUpdated, EventAutomationDeleted, EventAutomationRun,
