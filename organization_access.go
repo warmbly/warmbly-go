@@ -73,8 +73,10 @@ func (p *SuggestedSendersParams) values() url.Values {
 
 // MemberAccess returns which resources a member's roles apply to and, for a
 // restricted member, the grants. userID is the member's user ID
-// ([Member.UserID]). Session-only; needs the manage-team organization
-// permission.
+// ([Member.UserID]).
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, and a
+// key acts only while the member who created it still manages the team.
 func (s *OrganizationService) MemberAccess(ctx context.Context, userID string, opts ...RequestOption) (*MemberAccess, *Response, error) {
 	return fetch[MemberAccess](ctx, s.client, "organization/members/"+url.PathEscape(userID)+"/access", opts)
 }
@@ -88,17 +90,21 @@ func (s *OrganizationService) MemberAccess(ctx context.Context, userID string, o
 // (403 "owner_access_unrestricted"). An unknown scope fails with 400
 // "invalid_access_scope", a list over 500 ids with 400
 // "too_many_access_grants", and a campaign, folder or mailbox outside the
-// workspace with 400 "invalid_access_resource". Session-only; needs the manage-team
-// organization permission and a recently confirmed session (see
-// [AuthService.Reauth]).
+// workspace with 400 "invalid_access_resource".
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, a key
+// acts only while the member who created it still manages the team, and a
+// session needs a recently confirmed sign-in (see [AuthService.Reauth]).
 func (s *OrganizationService) SetMemberAccess(ctx context.Context, userID string, params *MemberAccessParams, opts ...RequestOption) (*Member, *Response, error) {
 	return send[Member](ctx, s.client.put, "organization/members/"+url.PathEscape(userID)+"/access", params, opts)
 }
 
 // SuggestedSenders lists the mailboxes that send for the given campaigns and
 // folders, for an administrator to review before granting them with
-// [OrganizationService.SetMemberAccess]. Session-only; needs the manage-team
-// organization permission.
+// [OrganizationService.SetMemberAccess].
+//
+// Scope: PermManageTeam; the member needs the manage-team permission, and a
+// key acts only while the member who created it still manages the team.
 func (s *OrganizationService) SuggestedSenders(ctx context.Context, params *SuggestedSendersParams, opts ...RequestOption) ([]SuggestedSender, *Response, error) {
 	return fetchData[SuggestedSender](ctx, s.client, withQuery("organization/access/suggested-senders", params.values()), opts)
 }

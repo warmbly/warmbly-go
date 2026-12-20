@@ -957,6 +957,24 @@ func (s *AuthService) SetUndoSendSeconds(ctx context.Context, seconds int, opts 
 	return s.client.put(ctx, "auth/me/send-preferences", body, nil, opts...)
 }
 
+// SendPreferences are the signed-in user's sending preferences.
+type SendPreferences struct {
+	// UndoSendSeconds is how long an instant send is held, 5 to 120.
+	UndoSendSeconds int `json:"undo_send_seconds"`
+	// DraftOnEmptyReply turns on the shortcut that starts an AI draft from an
+	// empty reply. In params, nil keeps the current setting.
+	DraftOnEmptyReply *bool `json:"draft_on_empty_reply,omitempty"`
+}
+
+// SetSendPreferences writes the user's sending preferences and returns them.
+// UndoSendSeconds is always required. Session only.
+func (s *AuthService) SetSendPreferences(ctx context.Context, params *SendPreferences, opts ...RequestOption) (*SendPreferences, *Response, error) {
+	if params == nil {
+		params = &SendPreferences{}
+	}
+	return send[SendPreferences](ctx, s.client.put, "auth/me/send-preferences", params, opts)
+}
+
 // --- two-factor ---
 
 // TwoFAStatus reports whether two-factor is enabled on the account.

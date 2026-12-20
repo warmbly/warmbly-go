@@ -167,8 +167,14 @@ type BalanceTopUpBounds struct {
 // going.
 type AutoReloadState struct {
 	Enabled bool `json:"enabled"`
-	// ThresholdUSD is the balance that triggers a reload of AmountUSD;
-	// MonthlyLimitUSD caps the reloads in one calendar month.
+	// StoreManaged reports that the store turned reloads on to keep
+	// purchased mailboxes renewing. Enabled can be false meanwhile, when the
+	// amount works out to zero.
+	StoreManaged bool `json:"store_managed"`
+	// MinimumUSD is the least a reload adds right now.
+	MinimumUSD float64 `json:"minimum_usd"`
+	// ThresholdUSD is the balance that triggers a reload of at least
+	// AmountUSD; MonthlyLimitUSD caps the reloads in one calendar month.
 	ThresholdUSD    float64 `json:"threshold_usd"`
 	AmountUSD       float64 `json:"amount_usd"`
 	MonthlyLimitUSD float64 `json:"monthly_limit_usd"`
@@ -239,15 +245,16 @@ type BalanceTopUp struct {
 }
 
 // AutoReloadParams replaces the automatic reload configuration whole: every
-// field is sent. AmountUSD must be above ThresholdUSD (422
-// "recharge_too_small" otherwise) and MonthlyLimitUSD at least AmountUSD (422
-// "monthly_limit_too_small" otherwise). The limits are checked even when
-// Enabled is false.
+// field is sent. AmountUSD is the least a reload adds; enabling reloads with
+// less than $10 answers 422 [ErrCodeRechargeTooSmall], and it may be at or
+// below ThresholdUSD. MonthlyLimitUSD bounds every automatic top-up in a
+// month and must be at least AmountUSD (422 "monthly_limit_too_small"
+// otherwise).
 type AutoReloadParams struct {
 	Enabled bool `json:"enabled"`
 	// ThresholdUSD is from 0.01 to 1,000.
 	ThresholdUSD float64 `json:"threshold_usd"`
-	// AmountUSD is from 5 to 5,000.
+	// AmountUSD is at least 10 when Enabled, and at most 5,000.
 	AmountUSD float64 `json:"amount_usd"`
 	// MonthlyLimitUSD is at most 50,000.
 	MonthlyLimitUSD float64 `json:"monthly_limit_usd"`

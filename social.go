@@ -488,6 +488,9 @@ type SocialStatus struct {
 	Accounts int `json:"accounts"`
 	// Metered is false on an instance that charges nothing for seats.
 	Metered bool `json:"metered"`
+	// Stale reports that GraphKit did not answer in time, so the status is
+	// the last stored copy.
+	Stale bool `json:"stale,omitempty"`
 }
 
 // SocialCookieNames are the session cookies a channel signs in with.
@@ -569,6 +572,83 @@ func (s *SocialService) StartLink(ctx context.Context, opts ...RequestOption) (*
 // Scope: PermManageSocial; the member needs manage-emails and manage-billing.
 func (s *SocialService) CompleteLink(ctx context.Context, session string, opts ...RequestOption) (*SocialStatus, *Response, error) {
 	return send[SocialStatus](ctx, s.client.post, "social/link/"+url.PathEscape(session)+"/complete", nil, opts)
+}
+
+// StartGraphKitLink opens GraphKit's page for linking only social accounts
+// from a GraphKit workspace the member uses, without connecting the rest of
+// that workspace. Send the browser to [SocialLinkStart.URL], then pass the
+// challenge and code it returns to [SocialService.CompleteGraphKitLink].
+// [GraphKitConnection.CanLinkSocialOnly] says whether it is offered.
+//
+// Session only; the member needs manage-emails and manage-billing.
+func (s *SocialService) StartGraphKitLink(ctx context.Context, opts ...RequestOption) (*SocialLinkStart, *Response, error) {
+	return send[SocialLinkStart](ctx, s.client.post, "graphkit/social-link", nil, opts)
+}
+
+// CompleteGraphKitLink finishes [SocialService.StartGraphKitLink] and returns
+// the workspace's social status. An expired link, or a return that does not
+// match the member or workspace, fails with 400 [ErrCodeBadRequest]; another
+// connection in place fails with 409 [ErrCodeConflict].
+//
+// Session only; the member needs manage-emails and manage-billing.
+func (s *SocialService) CompleteGraphKitLink(ctx context.Context, challenge, code string, opts ...RequestOption) (*SocialStatus, *Response, error) {
+	body := map[string]string{"challenge": challenge, "code": code}
+	return send[SocialStatus](ctx, s.client.post, "graphkit/social-link/complete", body, opts)
+}
+
+// Reasons in [GraphKitConnection.Reason] that the member cannot connect a
+// GraphKit workspace. The set is open.
+const (
+	GraphKitReasonUnavailable         = "unavailable"
+	GraphKitReasonDisconnecting       = "disconnecting"
+	GraphKitReasonOtherMember         = "other_member"
+	GraphKitReasonRole                = "role"
+	GraphKitReasonPublicHTTPSRequired = "public_https_required"
+)
+
+// GraphKitConnection is the workspace's link to a GraphKit workspace and
+// what the calling member may do with it.
+type GraphKitConnection struct {
+	// Connected reports an active link. Tools reports that the caller is the
+	// member who connected it, and so can use its AI tools.
+	Connected     bool       `json:"connected"`
+	ConnectedAt   *time.Time `json:"connected_at,omitempty"`
+	WorkspaceID   string     `json:"workspace_id,omitempty"`
+	WorkspaceName string     `json:"workspace_name,omitempty"`
+	Tools         bool       `json:"tools"`
+	// Social and Mailboxes report the services the link carries; SocialPaused
+	// that social access is paused.
+	Social       bool `json:"social"`
+	SocialPaused bool `json:"social_paused,omitempty"`
+	Mailboxes    bool `json:"mailboxes"`
+	// CanLinkSocial and CanLinkMailboxes report what the instance's GraphKit
+	// plan offers.
+	CanLinkSocial    bool `json:"can_link_social"`
+	CanLinkMailboxes bool `json:"can_link_mailboxes"`
+	// CanConnect reports that the caller may connect a workspace at
+	// ConnectURL; Reason, one of the GraphKitReason* constants, says why not.
+	CanConnect bool   `json:"can_connect"`
+	Reason     string `json:"reason,omitempty"`
+	ConnectURL string `json:"connect_url,omitempty"`
+	// CanLinkSocialOnly offers [SocialService.StartGraphKitLink], and
+	// SocialOnly reports a social-only link already in place, named
+	// SocialWorkspaceName.
+	CanLinkSocialOnly   bool   `json:"can_link_social_only"`
+	SocialOnly          bool   `json:"social_only"`
+	SocialWorkspaceName string `json:"social_workspace_name,omitempty"`
+	// SocialSettingsURL is the dashboard page for social accounts, set for a
+	// member who manages emails and billing.
+	SocialSettingsURL string `json:"social_settings_url,omitempty"`
+}
+
+// GraphKitConnection returns the workspace's GraphKit connection and whether
+// the caller may connect one. It holds no secret.
+//
+// Scope: PermGraphKit; the member needs the use-integrations or manage-emails
+// permission. An API key limited to some mailboxes is refused with
+// [ErrCodeAPIKeyMailboxLimited].
+func (s *SocialService) GraphKitConnection(ctx context.Context, opts ...RequestOption) (*GraphKitConnection, *Response, error) {
+	return fetch[GraphKitConnection](ctx, s.client, "graphkit/connection", opts)
 }
 
 // Unlink ends the link to the customer's GraphKit workspace and answers 204.

@@ -12,10 +12,14 @@ import (
 // Google Workspace domain or a Microsoft 365 tenant without a password or a
 // sign-in per mailbox.
 //
-// Every route here is session only (an API key is refused) and needs the
-// manage-emails permission ([OrgPermManageEmails]). Recording, removing and
-// using a grant (the two finish calls, the delete and the connect) also need
-// a recent sign-in and are refused with [ErrCodeReauthRequired] otherwise.
+// Every route here also takes an API key or OAuth token, except
+// [EmailService.StartMicrosoftGrant] and [EmailService.FinishMicrosoftGrant],
+// which land on the dashboard; each method names its scope. All of them need
+// the manage-emails permission ([OrgPermManageEmails]), and an API key
+// limited to some mailboxes is refused with [ErrCodeAPIKeyMailboxLimited].
+// Recording, removing and using a grant (the finish calls, the delete and
+// the connect) also need a recent sign-in from a session and are refused
+// with [ErrCodeReauthRequired] otherwise.
 // Starting a grant and connecting through one are refused on a Partnership
 // workspace that has no OAuth app of its own, with
 // [ErrCodePartnershipOAuthAppRequired]. Instances without the feature answer
@@ -212,7 +216,7 @@ type SigninMigration struct {
 // GrantConfig reports which administrator connections this instance can
 // take and what a Google administrator has to authorize.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) GrantConfig(ctx context.Context, opts ...RequestOption) (*GrantConfig, *Response, error) {
 	return fetch[GrantConfig](ctx, s.client, "emails/grants/config", opts)
 }
@@ -220,7 +224,7 @@ func (s *EmailService) GrantConfig(ctx context.Context, opts ...RequestOption) (
 // ListGrants returns the workspace's administrator grants. The list is not
 // paginated.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) ListGrants(ctx context.Context, opts ...RequestOption) ([]DomainGrant, *Response, error) {
 	return fetchData[DomainGrant](ctx, s.client, "emails/grants", opts)
 }
@@ -229,7 +233,7 @@ func (s *EmailService) ListGrants(ctx context.Context, opts ...RequestOption) ([
 // Google sign-in, by domain, with where each moves. It answers an empty list,
 // rather than 404, on an instance without grants.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) SigninMigration(ctx context.Context, opts ...RequestOption) (*SigninMigration, *Response, error) {
 	out, resp, err := fetch[SigninMigration](ctx, s.client, "emails/grants/migration", opts)
 	if err != nil {
@@ -244,7 +248,7 @@ func (s *EmailService) SigninMigration(ctx context.Context, opts ...RequestOptio
 // StartGoogleGrant begins a grant over a Google Workspace domain and says how
 // to prove control of it. adminEmail must be on domain.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermConnectEmails; the member needs the manage-emails permission.
 func (s *EmailService) StartGoogleGrant(ctx context.Context, domain, adminEmail string, opts ...RequestOption) (*GoogleGrantStart, *Response, error) {
 	body := struct {
 		Domain     string `json:"domain"`
@@ -258,15 +262,43 @@ func (s *EmailService) StartGoogleGrant(ctx context.Context, domain, adminEmail 
 // sign-in state is single-use; repeating a DNS finish re-verifies the same
 // grant.
 //
-// Session only; needs the manage-emails permission and a recent sign-in.
+// Scope: PermConnectEmails; the member needs the manage-emails permission, and a
+// session a recent sign-in.
 func (s *EmailService) FinishGoogleGrant(ctx context.Context, params *GoogleGrantFinishParams, opts ...RequestOption) (*DomainGrant, *Response, error) {
 	return send[DomainGrant](ctx, s.client.post, "emails/grants/google/finish", params, opts)
+}
+
+// MicrosoftConsentLink is a single-use link through which a Global
+// Administrator of a Microsoft 365 tenant approves Warmbly without a Warmbly
+// session.
+type MicrosoftConsentLink struct {
+	// URL is the consent link, valid for an hour. It is nil when Consented.
+	URL *string `json:"url"`
+	// ExpiresAt is when URL stops working; nil when Consented.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+	// Consented reports that the tenant's grant already works, so no link is
+	// needed.
+	Consented bool `json:"consented"`
+}
+
+// CreateMicrosoftConsentLink returns a single-use, hour-long link through
+// which an administrator of domain's Microsoft 365 tenant approves Warmbly.
+// The grant appears in [EmailService.ListGrants] once they have; nothing
+// changes until then. A value that is not a domain name fails with
+// [ErrCodeMailboxGrantDomainMismatch], and a Partnership workspace without
+// its own OAuth app with [ErrCodePartnershipOAuthAppRequired].
+//
+// Scope: PermConnectEmails; the member needs the manage-emails permission.
+func (s *EmailService) CreateMicrosoftConsentLink(ctx context.Context, domain string, opts ...RequestOption) (*MicrosoftConsentLink, *Response, error) {
+	body := map[string]string{"domain": domain}
+	return send[MicrosoftConsentLink](ctx, s.client.post, "emails/grants/microsoft/consent-links", body, opts)
 }
 
 // StartMicrosoftGrant returns the administrator consent URL and state for a
 // grant over a Microsoft 365 tenant.
 //
-// Session only; needs the manage-emails permission.
+// Session only; needs the manage-emails permission. An API key or OAuth
+// token uses [EmailService.CreateMicrosoftConsentLink] instead.
 func (s *EmailService) StartMicrosoftGrant(ctx context.Context, opts ...RequestOption) (*MicrosoftGrantStart, *Response, error) {
 	return send[MicrosoftGrantStart](ctx, s.client.post, "emails/grants/microsoft/start", nil, opts)
 }
@@ -286,7 +318,7 @@ func (s *EmailService) FinishMicrosoftGrant(ctx context.Context, state, code str
 
 // GetGrant retrieves one administrator grant.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) GetGrant(ctx context.Context, id string, opts ...RequestOption) (*DomainGrant, *Response, error) {
 	return fetch[DomainGrant](ctx, s.client, "emails/grants/"+url.PathEscape(id), opts)
 }
@@ -294,7 +326,7 @@ func (s *EmailService) GetGrant(ctx context.Context, id string, opts ...RequestO
 // CheckGrant verifies a grant again and puts its mailboxes back to work if it
 // recovered, returning the refreshed grant.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) CheckGrant(ctx context.Context, id string, opts ...RequestOption) (*DomainGrant, *Response, error) {
 	return send[DomainGrant](ctx, s.client.post, "emails/grants/"+url.PathEscape(id)+"/check", nil, opts)
 }
@@ -302,7 +334,8 @@ func (s *EmailService) CheckGrant(ctx context.Context, id string, opts ...Reques
 // DeleteGrant removes a grant. The mailboxes connected through it stop. The
 // server answers 204.
 //
-// Session only; needs the manage-emails permission and a recent sign-in.
+// Scope: PermWriteEmails; the member needs the manage-emails permission, and a
+// session a recent sign-in.
 func (s *EmailService) DeleteGrant(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
 	return s.client.delete(ctx, "emails/grants/"+url.PathEscape(id), opts...)
 }
@@ -310,7 +343,7 @@ func (s *EmailService) DeleteGrant(ctx context.Context, id string, opts ...Reque
 // GrantUsers lists the granted directory: every account in the domain or
 // tenant and whether it is connected. The list is not paginated.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) GrantUsers(ctx context.Context, id string, opts ...RequestOption) ([]DirectoryUser, *Response, error) {
 	return fetchData[DirectoryUser](ctx, s.client, "emails/grants/"+url.PathEscape(id)+"/users", opts)
 }
@@ -320,7 +353,8 @@ func (s *EmailService) GrantUsers(ctx context.Context, id string, opts ...Reques
 // answering 201. Follow it with [EmailService.GetImport]. Repeating the call
 // updates what the first connected.
 //
-// Session only; needs the manage-emails permission and a recent sign-in.
+// Scope: PermConnectEmails; the member needs the manage-emails permission, and a
+// session a recent sign-in.
 func (s *EmailService) ConnectGrantUsers(ctx context.Context, id string, params *GrantConnectParams, opts ...RequestOption) (*MailboxImport, *Response, error) {
 	if params == nil {
 		params = &GrantConnectParams{}
@@ -414,7 +448,7 @@ type MailboxSigninSwitch struct {
 // Signin reports how a mailbox signs in and what it can switch to: a new
 // Google sign-in, an app password, its inbox vendor or a domain-wide grant.
 //
-// Session only; needs the manage-emails organization permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) Signin(ctx context.Context, id string, opts ...RequestOption) (*MailboxSignin, *Response, error) {
 	return fetch[MailboxSignin](ctx, s.client, "emails/"+url.PathEscape(id)+"/signin", opts)
 }

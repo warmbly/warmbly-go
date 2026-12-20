@@ -156,6 +156,22 @@ type WarmupPlacementReport struct {
 	Providers []WarmupPlacementProvider `json:"providers"`
 	// Mailboxes is present on the workspace report only, worst rate first.
 	Mailboxes []WarmupPlacementMailbox `json:"mailboxes,omitempty"`
+	// FirstConversations is where the first message of each warmup
+	// conversation landed, per recipient provider group. Nil when the source
+	// cannot tell first conversations apart.
+	FirstConversations []FirstConversationPlacement `json:"first_conversations"`
+}
+
+// FirstConversationPlacement counts where the opening message of warmup
+// conversations to one recipient provider group landed.
+type FirstConversationPlacement struct {
+	Group      string `json:"group"`
+	Sent       int    `json:"sent"`
+	Inbox      int    `json:"inbox"`
+	Tabs       int    `json:"tabs"`
+	Spam       int    `json:"spam"`
+	Other      int    `json:"other"`
+	Unobserved int    `json:"unobserved"`
 }
 
 // WarmupPlacement reports where warmup mail landed (inbox, category tabs,

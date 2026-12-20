@@ -166,13 +166,29 @@ const (
 	// records it serves today are copied over.
 	StoreConnectNameservers StoreConnectionMethod = "nameservers"
 	// StoreConnectManual leaves DNS at the current provider, where the
-	// customer adds the records in [StoreDomain.DNS]. A domain whose DNS is in
-	// Cloudflare is refused with [ErrCodeCloudflareConnectRequired].
+	// customer adds the records in [StoreDomain.DNS]. Domains connected this
+	// way keep working and still report it, but a new manual connect is
+	// refused: with [ErrCodeCloudflareConnectRequired] when the domain's DNS
+	// is in Cloudflare and with [ErrCodeConnectMethodUnavailable] otherwise.
+	//
+	// Deprecated: connect with [StoreConnectNameservers] or
+	// [StoreConnectCloudflare].
 	StoreConnectManual StoreConnectionMethod = "manual"
 	// StoreConnectCloudflare leaves DNS in the workspace's Cloudflare account
 	// ([StoreService.ListCloudflareAccounts]), where Warmbly writes the
 	// records itself. It needs a CloudflareAccountID.
 	StoreConnectCloudflare StoreConnectionMethod = "cloudflare"
+	// StoreConnectSubdomain is reported for a subdomain bought under a
+	// domain, whose records live in the parent domain's DNS. It is never sent.
+	StoreConnectSubdomain StoreConnectionMethod = "subdomain"
+)
+
+// Reasons a purchased mailbox failed, in [StoreMailbox.FailureReason]. The
+// set is open.
+const (
+	// StoreFailureDomainInUse means Google refused the mailboxes because the
+	// domain already has an active Google Workspace subscription.
+	StoreFailureDomainInUse = "domain_in_use"
 )
 
 // StoreConnectionStatus is how far a connected domain is connected. The set
@@ -322,7 +338,9 @@ type StoreNextBundle struct {
 
 // StoreRegistrant is the ICANN registrant a workspace's domains are
 // registered under. Phone is "+CC.NUMBER" and Country an ISO 3166-1 alpha-2
-// code. A refused field fails with 400 "contact_invalid".
+// code. A refused field fails with 400 "contact_invalid". Email is optional:
+// domains are registered with the store's own address, and the prefill no
+// longer fills it in.
 type StoreRegistrant struct {
 	FirstName    string `json:"first_name"`
 	LastName     string `json:"last_name"`
@@ -366,12 +384,15 @@ type StoreStatus struct {
 	// domains alone can still be bought.
 	MailboxOrdersPaused bool `json:"mailbox_orders_paused"`
 	// Metered is false on an instance that does not bill its users.
-	Metered              bool              `json:"metered"`
-	Currency             string            `json:"currency"`
-	MailboxMonthlyMicros int64             `json:"mailbox_monthly_micros"`
-	DomainMarkup         StoreDomainMarkup `json:"domain_markup"`
-	Limits               StoreLimits       `json:"limits"`
-	Providers            []StoreProvider   `json:"providers"`
+	Metered              bool   `json:"metered"`
+	Currency             string `json:"currency"`
+	MailboxMonthlyMicros int64  `json:"mailbox_monthly_micros"`
+	// AfterFirstYearIncreaseMicros is what each mailbox's monthly price rises
+	// by from its first anniversary; zero when not metered.
+	AfterFirstYearIncreaseMicros int64             `json:"after_first_year_increase_micros,omitempty"`
+	DomainMarkup                 StoreDomainMarkup `json:"domain_markup"`
+	Limits                       StoreLimits       `json:"limits"`
+	Providers                    []StoreProvider   `json:"providers"`
 	// Balance is nil when it could not be read.
 	Balance *StoreBalance `json:"balance"`
 	// PlanActive is false when the workspace has no paid plan, which buying
@@ -421,7 +442,9 @@ type StoreSearchResult struct {
 	Data  []StoreOffer `json:"data"`
 }
 
-// StoreSearchParams is a domain search.
+// StoreSearchParams is a domain search. A query that names a subdomain fails
+// with 400 "invalid_query": search for the parent domain and add the subdomain
+// under it in the order. A leading "www." is dropped.
 type StoreSearchParams struct {
 	// Query is a word or a domain name; anything else fails with 400
 	// "invalid_query".
@@ -530,7 +553,10 @@ type StoreQuote struct {
 	DueNowMicros              int64            `json:"due_now_micros"`
 	RecurringMonthlyMicros    int64            `json:"recurring_monthly_micros"`
 	YearlyDomainRenewalMicros int64            `json:"yearly_domain_renewal_micros"`
-	Payment                   StorePayment     `json:"payment"`
+	// AfterFirstYearIncreaseMicros is what each mailbox's monthly price rises
+	// by from its first anniversary; zero when not metered.
+	AfterFirstYearIncreaseMicros int64        `json:"after_first_year_increase_micros,omitempty"`
+	Payment                      StorePayment `json:"payment"`
 }
 
 // StoreOrderParams pays a quote.
@@ -723,6 +749,9 @@ type StoreDomain struct {
 	// domain's first mailbox connects; empty until then.
 	TrackingHost string    `json:"tracking_host"`
 	CreatedAt    time.Time `json:"created_at"`
+	// ParentDomain is the domain a subdomain was bought under; nil for a
+	// registered domain. A subdomain's records live in the parent's DNS.
+	ParentDomain *string `json:"parent_domain"`
 	// DNS is the domain's records, carried only by single-domain reads and
 	// writes such as [StoreService.GetDomain].
 	DNS []StoreDNSRecord `json:"dns,omitempty"`
@@ -741,9 +770,14 @@ type StoreMailbox struct {
 	IsAdmin bool `json:"is_admin"`
 	// Paused is campaign sending and warmup stopped because the workspace has
 	// no active plan; the mailbox still syncs and bills.
-	Paused        bool      `json:"paused"`
-	MonthlyMicros int64     `json:"monthly_micros"`
-	PaidThrough   time.Time `json:"paid_through"`
+	Paused bool `json:"paused"`
+	// MonthlyMicros is the next renewal's price, including the increase that
+	// applies from the mailbox's first anniversary.
+	MonthlyMicros int64 `json:"monthly_micros"`
+	// AfterFirstYearMonthlyMicros is the monthly price from the first
+	// anniversary on; zero when not metered.
+	AfterFirstYearMonthlyMicros int64     `json:"after_first_year_monthly_micros,omitempty"`
+	PaidThrough                 time.Time `json:"paid_through"`
 	// CancelsAt is set once the mailbox is canceled at the end of its paid
 	// month.
 	CancelsAt *time.Time `json:"cancels_at"`
@@ -756,8 +790,11 @@ type StoreMailbox struct {
 	ActionRequired *StoreActionRequired `json:"action_required"`
 	// ActionReason is set only with ActionRequired.
 	ActionReason *StoreActionReason `json:"action_reason"`
-	Photo        StorePhotoState    `json:"photo"`
-	CreatedAt    time.Time          `json:"created_at"`
+	// FailureReason says why a failed mailbox failed, such as
+	// [StoreFailureDomainInUse]; nil otherwise.
+	FailureReason *string         `json:"failure_reason"`
+	Photo         StorePhotoState `json:"photo"`
+	CreatedAt     time.Time       `json:"created_at"`
 }
 
 // StoreOrder is one checkout and its live progress.
@@ -772,6 +809,11 @@ type StoreOrder struct {
 	Steps          []StoreStep      `json:"steps"`
 	Domains        []StoreDomain    `json:"domains"`
 	Mailboxes      []StoreMailbox   `json:"mailboxes"`
+	// MailboxCount, RecurringMonthlyMicros and AfterFirstYearIncreaseMicros
+	// are set on a metered order that did not fail.
+	MailboxCount                 int   `json:"mailbox_count,omitempty"`
+	RecurringMonthlyMicros       int64 `json:"recurring_monthly_micros,omitempty"`
+	AfterFirstYearIncreaseMicros int64 `json:"after_first_year_increase_micros,omitempty"`
 }
 
 // StoreDomainUpdateParams changes a domain. Nil fields are left alone.
@@ -1027,7 +1069,9 @@ func (s *StoreService) TransferOut(ctx context.Context, id string, opts ...Reque
 
 // ConnectDomain adds a domain registered elsewhere and answers 201 with it,
 // DNS records included. Nothing is charged. A domain that cannot be added
-// fails with 409 "domain_unavailable" and a [Error.Reason].
+// fails with 409 "domain_unavailable" and a [Error.Reason]. Connect with
+// [StoreConnectNameservers] or [StoreConnectCloudflare]; a manual connect
+// fails with 422 [ErrCodeConnectMethodUnavailable].
 //
 // Scope: PermManageStore; the member needs the manage-emails permission.
 func (s *StoreService) ConnectDomain(ctx context.Context, params *StoreConnectDomainParams, opts ...RequestOption) (*StoreDomain, *Response, error) {
@@ -1113,7 +1157,7 @@ func (s *StoreService) RegenerateConnection(ctx context.Context, id string, opts
 }
 
 // RemoveDomain removes a connected domain. The server answers 204. A domain
-// with mailboxes fails with 409 "domain_in_use", and a purchased one with 409
+// with mailboxes or subdomains fails with 409 "domain_in_use", and a purchased one with 409
 // "domain_registered_here" (it leaves by [StoreService.TransferOut]).
 //
 // Scope: PermManageStore; the member needs the manage-emails permission.

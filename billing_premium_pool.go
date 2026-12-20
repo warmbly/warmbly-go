@@ -7,6 +7,11 @@ import (
 	"time"
 )
 
+// PremiumPoolUnlimited is the [PremiumPoolSizeOffer.Mailboxes] value of the
+// Unlimited offer, and the size to pass to [BillingService.SetPremiumPool] to
+// buy it.
+const PremiumPoolUnlimited = 2147483647
+
 // PremiumPool is the workspace's Premium pool: the paid warmup tier sized in
 // mailboxes, the slots it holds, how many mailboxes use them, and the sizes
 // for sale. Prices are in cents.
@@ -22,18 +27,24 @@ type PremiumPool struct {
 	Included int `json:"included"`
 	// Effective is the number of slots the workspace holds.
 	Effective int `json:"effective"`
+	// Unlimited reports that the workspace holds the Unlimited size.
+	Unlimited bool `json:"unlimited"`
+	// CurrentChargeCents is what the current size costs per billing period
+	// over what the plan includes.
+	CurrentChargeCents int64 `json:"current_charge_cents"`
 	// Admitted is how many mailboxes hold a slot, and Qualifying how many
 	// pass the admission bar.
 	Admitted   int `json:"admitted"`
 	Qualifying int `json:"qualifying"`
 	// Yearly reports a yearly plan, which charges the yearly price.
 	Yearly bool `json:"yearly"`
-	// ShareCap is the most slots one workspace's mailboxes may hold.
+	// ShareCap is the most slots one workspace's mailboxes may hold; zero for
+	// Unlimited.
 	ShareCap int `json:"share_cap"`
-	// Sizes are the listed sizes with their prices.
+	// Sizes are the sizes for sale with their prices: 250 slots and
+	// Unlimited.
 	Sizes []PremiumPoolSizeOffer `json:"sizes"`
-	// Block and BlockCents price sizes above the largest listed one: each
-	// further Block mailboxes costs BlockCents a month.
+	// Block and BlockCents are kept for older clients. No blocks are sold.
 	Block      int   `json:"block"`
 	BlockCents int64 `json:"block_cents"`
 	// SweptAt is when the admission sweep last ran.
@@ -42,12 +53,17 @@ type PremiumPool struct {
 
 // PremiumPoolSizeOffer is one Premium pool size for sale.
 type PremiumPoolSizeOffer struct {
-	Mailboxes    int   `json:"mailboxes"`
+	// Mailboxes is the size; [PremiumPoolUnlimited] for the Unlimited offer.
+	Mailboxes int `json:"mailboxes"`
+	// Unlimited marks the Unlimited offer.
+	Unlimited    bool  `json:"unlimited"`
 	MonthlyCents int64 `json:"monthly_cents"`
 	YearlyCents  int64 `json:"yearly_cents"`
 	// ChargeCents is what this size costs the workspace over what its plan
 	// includes, per billing period.
 	ChargeCents int64 `json:"charge_cents"`
+	// BusinessDiscount reports the Business plan's lower Unlimited price.
+	BusinessDiscount bool `json:"business_discount"`
 	// Included reports a size the plan already includes.
 	Included bool `json:"included"`
 }
@@ -63,17 +79,33 @@ type PremiumPoolPreview struct {
 
 // PremiumPool returns the workspace's Premium pool: its size, slots, use and
 // prices. An instance without the Premium pool answers
-// [ErrCodePremiumPoolUnavailable].
+// [ErrCodePremiumPoolUnavailable]. It asks for the current catalog
+// (catalog=2); without it the server reports nothing for sale.
 //
 // It needs the manage-billing organization permission.
 func (s *BillingService) PremiumPool(ctx context.Context, opts ...RequestOption) (*PremiumPool, *Response, error) {
-	return fetch[PremiumPool](ctx, s.client, "subscription/premium-pool", opts)
+	return fetch[PremiumPool](ctx, s.client, premiumPoolPath, opts)
+}
+
+// premiumPoolPath asks for the catalog with 250 slots and Unlimited.
+const premiumPoolPath = "subscription/premium-pool?catalog=2"
+
+// PremiumPoolSetParams changes the Premium pool size.
+type PremiumPoolSetParams struct {
+	// Size is 0 to remove the add-on, 250, or [PremiumPoolUnlimited].
+	// Retired sizes cannot be chosen.
+	Size int `json:"size"`
+	// ExpectedChargeCents is the per-period charge the buyer was shown
+	// ([PremiumPoolSizeOffer.ChargeCents], or zero for removal). It is
+	// required when choosing or leaving Unlimited or leaving a retired size;
+	// a missing or different value answers
+	// [ErrCodePremiumPoolChangeInProgress] and changes nothing.
+	ExpectedChargeCents *int64 `json:"expected_charge_cents,omitempty"`
 }
 
 // PreviewPremiumPool prices a change to size mailboxes without making it. A
-// size that is not for sale answers [ErrCodePremiumPoolInvalidSize]: use 0, a
-// listed size, or a multiple of [PremiumPool.Block] above the largest listed
-// size.
+// size that is not for sale answers [ErrCodePremiumPoolInvalidSize]: use 0,
+// 250 or [PremiumPoolUnlimited].
 //
 // It needs the manage-billing organization permission.
 func (s *BillingService) PreviewPremiumPool(ctx context.Context, size int, opts ...RequestOption) (*PremiumPoolPreview, *Response, error) {
@@ -84,13 +116,16 @@ func (s *BillingService) PreviewPremiumPool(ctx context.Context, size int, opts 
 // SetPremiumPool changes the workspace's Premium pool size, charges the
 // prorated difference to the card on file, and returns the updated pool. A
 // declined card answers [ErrCodePremiumPoolPaymentFailed] and a racing change
-// [ErrCodePremiumPoolChangeInProgress]; neither changes the size.
+// [ErrCodePremiumPoolChangeInProgress]; neither changes the size. A change
+// whose price moved since it was shown also answers
+// [ErrCodePremiumPoolChangeInProgress]; see
+// [PremiumPoolSetParams.ExpectedChargeCents].
 //
 // It needs the manage-billing organization permission and, for a session, a
 // fresh sign-in.
-func (s *BillingService) SetPremiumPool(ctx context.Context, size int, opts ...RequestOption) (*PremiumPool, *Response, error) {
-	body := struct {
-		Size int `json:"size"`
-	}{Size: size}
-	return send[PremiumPool](ctx, s.client.put, "subscription/premium-pool", body, opts)
+func (s *BillingService) SetPremiumPool(ctx context.Context, params *PremiumPoolSetParams, opts ...RequestOption) (*PremiumPool, *Response, error) {
+	if params == nil {
+		params = &PremiumPoolSetParams{}
+	}
+	return send[PremiumPool](ctx, s.client.put, premiumPoolPath, params, opts)
 }

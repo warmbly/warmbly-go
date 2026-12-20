@@ -81,7 +81,12 @@ type Webhook struct {
 	// OAuthApplicationID is set for app-scoped endpoints, whose URL host must
 	// stay inside the owning application's allowed webhook domains.
 	OAuthApplicationID *string `json:"oauth_application_id,omitempty"`
-	CreatedBy          *string `json:"created_by,omitempty"`
+	// ManagedBy names the connection that owns the endpoint, "graphkit" for
+	// a GraphKit connection's callback, and is empty for your own endpoints.
+	// A managed endpoint's URL omits its private query string, and it cannot
+	// be edited or have its secret rotated directly.
+	ManagedBy string  `json:"managed_by,omitempty"`
+	CreatedBy *string `json:"created_by,omitempty"`
 
 	// VerifiedAt is non-nil once the endpoint passed ownership verification.
 	// Only verified endpoints receive the real event stream.
@@ -228,6 +233,10 @@ const (
 	// automatic reply) answers a campaign email or an email sent from the
 	// inbox.
 	EventInboxReplyReceived WebhookEventName = "inbox.reply_received"
+	// EventThreadArchived fires once when a conversation is archived, in
+	// Unibox or in a connected mailbox; a bulk move raises one per
+	// conversation. Its data is a [ThreadArchivedPayload].
+	EventThreadArchived WebhookEventName = "thread.archived"
 
 	// Contacts.
 	//
@@ -363,6 +372,14 @@ func (e *WebhookEvent) Into(v any) error {
 		return nil
 	}
 	return json.Unmarshal(e.Data, v)
+}
+
+// ThreadArchivedPayload is the data of an [EventThreadArchived] delivery.
+type ThreadArchivedPayload struct {
+	ThreadID       string `json:"thread_id"`
+	EmailAccountID string `json:"email_account_id"`
+	// Folder is [FolderArchive].
+	Folder string `json:"folder"`
 }
 
 // ContactCreatedPayload is the [EventContactCreated] body: the contact's own

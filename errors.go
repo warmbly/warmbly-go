@@ -350,8 +350,8 @@ const (
 	// and the 402 for a store order the balance does not cover with no saved
 	// card.
 	ErrCodePaymentMethodRequired = "payment_method_required"
-	// ErrCodeRechargeTooSmall is the 422 for an auto-reload amount that would
-	// not lift the balance past its threshold.
+	// ErrCodeRechargeTooSmall is the 422 for enabling automatic reload with
+	// an amount under $10. The amount may be at or below the threshold.
 	ErrCodeRechargeTooSmall = "recharge_too_small"
 	// ErrCodePlacementQuotaExceeded and ErrCodePlacementNotEntitled are 402s:
 	// no free placement tests left this month, or a plan without them.
@@ -361,6 +361,18 @@ const (
 	// 429s for too many tests or batches running at once.
 	ErrCodePlacementTooManyRunning = "placement_too_many_running"
 	ErrCodePlacementTooManyBatches = "placement_too_many_batches"
+	// ErrCodePlacementDailyBudget is the 409 for a mailbox whose daily limit
+	// cannot cover the managed audience, the chosen seeds or a useful
+	// dedicated test.
+	ErrCodePlacementDailyBudget = "placement_daily_budget"
+	// ErrCodePlacementManagedUnavailable is the 409 for a managed placement
+	// panel that cannot run for this sender. It never falls back to another
+	// audience.
+	ErrCodePlacementManagedUnavailable = "placement_managed_unavailable"
+	// ErrCodePlacementManagedCopy is the 400 for an individual managed test
+	// whose subject or plain-text body is missing or carries links, HTML,
+	// placeholders or personal information.
+	ErrCodePlacementManagedCopy = "placement_managed_copy"
 
 	// Codes added with the agency, Partnership connect, client report, tool
 	// migration and branding surfaces. The trailing comment is the HTTP status.
@@ -371,6 +383,7 @@ const (
 	ErrCodeAgencyAPIKeyNotFound           = "agency_api_key_not_found"          // 404
 	ErrCodeAgencyBilled                   = "agency_billed"                     // 409
 	ErrCodeAgencyBillingDisabled          = "agency_billing_disabled"           // 503
+	ErrCodeAgencyClientOnTrial            = "agency_client_on_trial"            // 409
 	ErrCodeAgencyClientHasSubscription    = "agency_client_has_subscription"    // 409
 	ErrCodeAgencyClientInboxForbidden     = "agency_client_inbox_forbidden"     // 403
 	ErrCodeAgencyClientMailboxesForbidden = "agency_client_mailboxes_forbidden" // 403
@@ -392,6 +405,7 @@ const (
 	ErrCodeAgencyNotFound                 = "agency_not_found"                  // 404
 	ErrCodeAgencyOwnerFixed               = "agency_owner_fixed"                // 403
 	ErrCodeAgencyPlanPreviewExpired       = "agency_plan_preview_expired"       // 409
+	ErrCodeAgencyPlanRequired             = "agency_plan_required"              // 402
 	ErrCodeAgencyPlanUnavailable          = "agency_plan_unavailable"           // 400
 	ErrCodeAgencyPlanUnchanged            = "agency_plan_unchanged"             // 409
 	ErrCodeAgencyPoolExceedsPlan          = "agency_pool_exceeds_plan"          // 409
@@ -548,6 +562,17 @@ const (
 	// Other refusals.
 	ErrCodeFormsDomainTaken          = "forms_domain_taken"          // 409
 	ErrCodeIdempotencyOutcomeUnknown = "idempotency_outcome_unknown" // 409
+	// ReasonIdempotencyInProgress is the [Error.Reason] on a 409
+	// [ErrCodeConflict] for a request whose Idempotency-Key is still being
+	// served. Wait for RetryAfter and repeat it with the same key and body.
+	ReasonIdempotencyInProgress = "idempotency_in_progress"
+	// ErrCodeDraftSendUncertain is the 409 from approving an agent draft when
+	// the saved send could not be canceled after a failure. The draft stays
+	// claimed; check Scheduled and Sent before replying again.
+	ErrCodeDraftSendUncertain = "draft_send_uncertain"
+	// ErrCodeMailboxImportInProgress is the 409 for a GraphKit vendor mailbox
+	// that already has an active import; follow its ImportID.
+	ErrCodeMailboxImportInProgress = "mailbox_import_in_progress"
 	// ErrCodeContactLimitReached is the 403 for new contacts that would take
 	// the workspace past its contact limit.
 	ErrCodeContactLimitReached = "contact_limit_reached"
@@ -643,6 +668,10 @@ const (
 	ErrCodeDomainRegisteredElsewhere = "domain_registered_elsewhere" // 409
 	ErrCodeDomainRegisteredHere      = "domain_registered_here"      // 409
 	ErrCodeDomainInUse               = "domain_in_use"               // 409
+	// ErrCodeConnectMethodUnavailable is the 422 for connecting a domain
+	// with [StoreConnectManual] when its DNS is not in Cloudflare. Use
+	// nameservers or Cloudflare instead.
+	ErrCodeConnectMethodUnavailable = "connect_method_unavailable"
 	// Connecting a domain through the workspace's Cloudflare account.
 	ErrCodeCloudflareTokenInvalid      = "cloudflare_token_invalid"       // 400, 422
 	ErrCodeCloudflareZoneMissing       = "cloudflare_zone_missing"        // 400, 422

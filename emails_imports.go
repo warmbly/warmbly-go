@@ -22,9 +22,12 @@ import (
 // retry or fix the ones that failed. The gateway announces progress with
 // MAILBOX_IMPORT_PROGRESS; refetch the import on receipt.
 //
-// Every route here is session only (an API key is refused) and needs the
-// manage-emails permission ([OrgPermManageEmails]), because an import carries
-// mailbox passwords.
+// Every route here also takes an API key or OAuth token, except
+// [EmailService.DownloadImportFailures], whose file repeats every uploaded
+// column, passwords included; each method names its scope. Anything that
+// hands Warmbly a credential takes [PermConnectEmails]. All of them need the
+// manage-emails permission ([OrgPermManageEmails]), and an API key limited to
+// some mailboxes is refused with [ErrCodeAPIKeyMailboxLimited].
 
 // Error codes carried in [Error.Code] by mailbox import calls.
 const (
@@ -454,7 +457,7 @@ type MailboxImportRetryParams struct {
 // PreviewImport reports what importing a file or pasted list would do, row by
 // row and domain by domain, without connecting anything.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermConnectEmails; the member needs the manage-emails permission.
 func (s *EmailService) PreviewImport(ctx context.Context, params *MailboxImportParams, opts ...RequestOption) (*MailboxImportPreview, *Response, error) {
 	out := new(MailboxImportPreview)
 	resp, err := s.client.postImportForm(ctx, "emails/imports/preview", params, out, opts)
@@ -473,7 +476,7 @@ func (s *EmailService) PreviewImport(ctx context.Context, params *MailboxImportP
 // mailboxes already connected and update them (or skip them with
 // [MailboxImportOnExistingSkip]).
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermConnectEmails; the member needs the manage-emails permission.
 func (s *EmailService) CreateImport(ctx context.Context, params *MailboxImportParams, opts ...RequestOption) (*MailboxImport, *Response, error) {
 	out := new(MailboxImport)
 	resp, err := s.client.postImportForm(ctx, "emails/imports", params, out, opts)
@@ -498,7 +501,7 @@ func (s *EmailService) ListImports(ctx context.Context, params *ListOptions, opt
 // GetImport retrieves one mailbox import with its row counts and failure
 // causes.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermReadEmails; the member needs the manage-emails permission.
 func (s *EmailService) GetImport(ctx context.Context, id string, opts ...RequestOption) (*MailboxImport, *Response, error) {
 	return fetch[MailboxImport](ctx, s.client, "emails/imports/"+url.PathEscape(id), opts)
 }
@@ -519,7 +522,7 @@ func (s *EmailService) ImportRows(ctx context.Context, id string, params *Mailbo
 // that has not failed is refused with [ErrCodeMailboxImportRowNotFailed], so
 // repeating the call cannot connect anything twice.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermConnectEmails; the member needs the manage-emails permission.
 func (s *EmailService) FixImportRow(ctx context.Context, id string, line int, fix *MailboxImportRowFix, opts ...RequestOption) (*MailboxImportRow, *Response, error) {
 	if fix == nil {
 		fix = &MailboxImportRowFix{}
@@ -532,7 +535,8 @@ func (s *EmailService) FixImportRow(ctx context.Context, id string, line int, fi
 // requeued, so repeating the call cannot connect anything twice. params may be
 // nil.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission. A
+// retry that carries a password also needs PermConnectEmails.
 func (s *EmailService) RetryImport(ctx context.Context, id string, params *MailboxImportRetryParams, opts ...RequestOption) (*MailboxImport, *Response, error) {
 	return send[MailboxImport](ctx, s.client.post, "emails/imports/"+url.PathEscape(id)+"/retry", params, opts)
 }
@@ -540,7 +544,7 @@ func (s *EmailService) RetryImport(ctx context.Context, id string, params *Mailb
 // CancelImport stops an import and returns it. Rows already connected stay
 // connected; canceling twice changes nothing.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) CancelImport(ctx context.Context, id string, opts ...RequestOption) (*MailboxImport, *Response, error) {
 	return send[MailboxImport](ctx, s.client.post, "emails/imports/"+url.PathEscape(id)+"/cancel", nil, opts)
 }
@@ -548,7 +552,7 @@ func (s *EmailService) CancelImport(ctx context.Context, id string, opts ...Requ
 // DismissImport hides an import from the recent list, stopping it first when
 // it is still running. A repeat changes nothing. The server answers 204.
 //
-// Session only; needs the manage-emails permission.
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
 func (s *EmailService) DismissImport(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
 	return s.client.post(ctx, "emails/imports/"+url.PathEscape(id)+"/dismiss", nil, nil, opts...)
 }

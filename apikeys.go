@@ -85,10 +85,11 @@ const (
 	// PermAIResearch grants running AI contact research.
 	PermAIResearch
 
-	// PermConnectEmails grants connecting mailboxes with their credentials
-	// and managing mailbox sign-in links and the workspace's own mailbox
-	// OAuth apps. Only Partnership workspaces can use it, and a third-party
-	// OAuth app can never be granted it.
+	// PermConnectEmails grants connecting mailboxes with their credentials,
+	// importing them in bulk, creating mailbox sign-in links and Microsoft
+	// 365 consent links, and managing the workspace's own mailbox OAuth apps.
+	// The connect routes work on every plan; a workspace's own OAuth app is
+	// part of the Partnership plan. A third-party OAuth app may be granted it.
 	PermConnectEmails
 	// PermManageReports grants creating, sharing and scheduling client
 	// reports.
@@ -134,6 +135,19 @@ const (
 	// conversations. Connecting or removing a seat also holds the member to
 	// manage_billing. It needs the manage_emails role permission.
 	PermManageSocial
+
+	// PermReadTeam grants listing members and custom roles.
+	PermReadTeam
+	// PermManageTeam grants inviting and removing members, changing their
+	// roles and resource access, and managing invitations and custom roles.
+	// It needs the manage_team role permission, and a key acts only while the
+	// member who created it still manages the team. A third-party OAuth app
+	// can never be granted it, and an agency key never holds it.
+	PermManageTeam
+	// PermGraphKit grants using a GraphKit workspace the granting member
+	// personally connected, with its AI tools. It needs the use_ai and
+	// use_integrations role permissions. An agency key never holds it.
+	PermGraphKit
 )
 
 // Preset permission masks matching the presets the API advertises.
@@ -141,7 +155,8 @@ const (
 	// PermReadOnly grants every read scope and nothing else.
 	PermReadOnly = PermReadEmails | PermReadCampaigns | PermReadContacts |
 		PermReadUnibox | PermReadAnalytics | PermReadTemplates |
-		PermReadCRM | PermReadAuditLogs | PermReadStore | PermReadSocial
+		PermReadCRM | PermReadAuditLogs | PermReadStore | PermReadSocial |
+		PermReadTeam
 
 	// PermFullAccess grants every scope this SDK release knows about. A key
 	// minted with it will not pick up scopes added later.
@@ -151,7 +166,7 @@ const (
 		PermWriteCRM | PermRealtimeSubscribe | PermWebhooks | PermAPIKeys |
 		PermIntegrations | PermWarmupRouting | PermAIAgent | PermAIResearch |
 		PermConnectEmails | PermManageReports | PermImportTools |
-		PermManageStore | PermManageSocial
+		PermManageStore | PermManageSocial | PermManageTeam | PermGraphKit
 
 	// PermAgencyAll is every agency scope. Only an agency API key can hold
 	// these; a workspace key never does.
@@ -159,11 +174,11 @@ const (
 		PermAgencyReadUsage | PermAgencyTransferAI | PermAgencyMigrate
 
 	// PermAppGrantable is every scope a third-party OAuth app may request:
-	// everything except [PermAPIKeys] and [PermConnectEmails], which stay with
-	// people and API keys.
+	// everything except [PermAPIKeys] and [PermManageTeam], which stay with
+	// people and API keys because either would outlive revoking the app.
 	// A key or grant also never exceeds what its holder's role covers; see
 	// [PermissionCatalog.Grantable].
-	PermAppGrantable = PermFullAccess &^ (PermAPIKeys | PermConnectEmails)
+	PermAppGrantable = PermFullAccess &^ (PermAPIKeys | PermManageTeam)
 )
 
 // API key lifecycle states returned in [APIKey.Status].

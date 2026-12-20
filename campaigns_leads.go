@@ -129,6 +129,35 @@ func (s *CampaignService) PauseLead(ctx context.Context, id, contactID string, p
 	return send[CampaignLeadHold](ctx, s.client.post, leadPath(id, contactID, "/pause"), body, opts)
 }
 
+// CampaignLeadBulkHoldParams names the leads of a bulk pause or resume.
+type CampaignLeadBulkHoldParams struct {
+	// ContactIDs are at most 500 leads of the campaign; duplicates are
+	// ignored.
+	ContactIDs []string `json:"contact_ids"`
+	// Until and Reason apply to every lead of a bulk pause, as in
+	// [CampaignLeadPauseParams]. A bulk resume ignores them.
+	Until  *time.Time `json:"until,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+}
+
+// BulkPauseLeads holds many leads of one campaign, as [CampaignService.PauseLead]
+// does for one. The hold is absolute, so a retry lands on the same rows. The
+// call answers 200 with a row per lead. Needs the write_campaigns and
+// bulk_campaigns scopes.
+func (s *CampaignService) BulkPauseLeads(ctx context.Context, id string, params *CampaignLeadBulkHoldParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	if params == nil {
+		params = &CampaignLeadBulkHoldParams{}
+	}
+	return send[BulkMailboxResponse](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/leads/bulk/pause", params, opts)
+}
+
+// BulkResumeLeads lifts the hold on many leads of one campaign. Needs the
+// write_campaigns and bulk_campaigns scopes.
+func (s *CampaignService) BulkResumeLeads(ctx context.Context, id string, contactIDs []string, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	body := CampaignLeadBulkHoldParams{ContactIDs: contactIDs}
+	return send[BulkMailboxResponse](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/leads/bulk/resume", body, opts)
+}
+
 // ResumeLead lifts a lead's hold now. Resuming a lead that is not held is a
 // success; the answer has no hold. Needs the write_campaigns scope.
 func (s *CampaignService) ResumeLead(ctx context.Context, id, contactID string, opts ...RequestOption) (*CampaignLeadHold, *Response, error) {

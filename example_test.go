@@ -218,3 +218,22 @@ func ExampleStoreService_LookupDomain() {
 	}
 	fmt.Println(domain.ID)
 }
+
+func ExampleCampaignService_BulkStart() {
+	client, _ := warmbly.New(warmbly.WithAPIKey("wmbly_..."))
+	ctx := context.Background()
+
+	// Each campaign goes through the single start's checks and answers in
+	// its own row, so one refusal does not stop the others.
+	res, _, err := client.Campaigns.BulkStart(ctx, &warmbly.CampaignBulkParams{
+		CampaignIDs: []string{"cmp_1", "cmp_2"},
+	}, warmbly.WithIdempotencyKey("start-q1-batch"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range res.Results {
+		if !row.OK {
+			fmt.Println(row.ID, row.Code)
+		}
+	}
+}

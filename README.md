@@ -183,7 +183,7 @@ fmt.Println(created.ID)
 | `client.Leads` | The lead finder: company and people search, enrichment and verified addresses |
 | `client.Placement` | Inbox placement tests, batches and scheduled campaign monitors |
 | `client.EmailImages` | Images hosted for use in email bodies |
-| `client.Store` | Buying domains and Google Workspace or Microsoft 365 mailboxes, connected domains (by nameservers, records or the workspace's Cloudflare account), DNS records |
+| `client.Store` | Buying domains and Google Workspace or Microsoft 365 mailboxes, connected domains (by nameservers or the workspace's Cloudflare account), subdomains, DNS records |
 | `client.Social` | Social accounts on LinkedIn, Instagram, WhatsApp, Telegram and Facebook: connecting, LinkedIn lead search and imports, conversations |
 | `client.Reports` | Client reports: previews, share links and email schedules |
 | `client.ToolMigrations` | Bringing campaigns, leads, mailboxes and blocklists over from another outreach tool |
@@ -208,7 +208,7 @@ fmt.Println(created.ID)
 | `client.PoolLink` | Self-hosted instances linked to this workspace's warmup pool |
 | `client.CloudLink` | A self-hosted instance's own side of that link |
 
-`Auth`, `Organization`, `Billing`, `WebsiteTracking`, `PoolLink` and `CloudLink` are session-only; see [Session tokens](#session-tokens).
+`Auth`, `Organization`, `Billing`, `WebsiteTracking`, `PoolLink` and `CloudLink` are session-only; see [Session tokens](#session-tokens). The exception is team management on `Organization` (members, roles, invitations and member access), which also takes an API key with `PermReadTeam` or `PermManageTeam`.
 
 ### Reaching something new
 

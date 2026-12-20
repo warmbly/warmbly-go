@@ -1011,8 +1011,9 @@ const (
 	BulkWarmupStop   = "stop"
 )
 
-// BulkMailboxResult is one mailbox's outcome in a bulk call; Code and Message
-// are what the single-mailbox route would have answered.
+// BulkMailboxResult is one row's outcome in a bulk call: a mailbox, or a
+// campaign or lead for the [CampaignService] bulk calls. ID names the row,
+// and Code and Message are what the single route would have answered.
 type BulkMailboxResult struct {
 	ID      string `json:"id"`
 	OK      bool   `json:"ok"`
@@ -1020,8 +1021,8 @@ type BulkMailboxResult struct {
 	Message string `json:"message,omitempty"`
 }
 
-// BulkMailboxResponse is the per-mailbox outcome of a bulk call. The call
-// itself succeeds even when some rows fail; check Failed and Results.
+// BulkMailboxResponse is the per-row outcome of a bulk call. The call itself
+// succeeds even when some rows fail; check Failed and Results.
 type BulkMailboxResponse struct {
 	Succeeded int                 `json:"succeeded"`
 	Failed    int                 `json:"failed"`
@@ -1463,6 +1464,35 @@ func (s *EmailService) Certificates(ctx context.Context, id string, opts ...Requ
 	return fetch[MailboxCertificates](ctx, s.client, "emails/"+url.PathEscape(id)+"/certificates", opts)
 }
 
+// CheckCertificates connects to an SMTP/IMAP mailbox's servers with its stored
+// password and reports the certificate each presents now, so the owner can
+// review a changed certificate before pinning it with
+// [EmailService.ConfirmCertificates].
+//
+// Session only; needs the manage-emails permission.
+func (s *EmailService) CheckCertificates(ctx context.Context, id string, opts ...RequestOption) (*MailboxCertificates, *Response, error) {
+	return send[MailboxCertificates](ctx, s.client.post, "emails/onboarding/smtp-imap/"+url.PathEscape(id)+"/certificates/check", nil, opts)
+}
+
+// ConfirmCertificatesParams names the SHA-256 fingerprints the owner
+// confirmed, one per server trusted on a pin. A "sha256:" prefix and colon,
+// space or dash separators are accepted.
+type ConfirmCertificatesParams struct {
+	SMTPPin string `json:"smtp_pin"`
+	IMAPPin string `json:"imap_pin"`
+}
+
+// ConfirmCertificates pins the fingerprints the owner confirmed and returns
+// the stored policy. The body states the desired pins, so a retry converges.
+//
+// Session only; needs the manage-emails permission.
+func (s *EmailService) ConfirmCertificates(ctx context.Context, id string, params *ConfirmCertificatesParams, opts ...RequestOption) (*MailboxCertificates, *Response, error) {
+	if params == nil {
+		params = &ConfirmCertificatesParams{}
+	}
+	return send[MailboxCertificates](ctx, s.client.post, "emails/onboarding/smtp-imap/"+url.PathEscape(id)+"/certificates/confirm", params, opts)
+}
+
 // BulkDelete removes many mailboxes (at most 500) through the single delete
 // path. The call answers 200 with a row per mailbox; a mailbox already
 // removed reports not_found in its row, so a retry is safe. A purchased or
@@ -1495,6 +1525,22 @@ func (s *EmailService) BulkWarmup(ctx context.Context, emailIDs []string, action
 		Action   string   `json:"action"`
 	}{EmailIDs: emailIDs, Action: action}
 	return send[BulkMailboxResponse](ctx, s.client.post, "emails/bulk/warmup", body, opts)
+}
+
+// BulkUpdate applies one [EmailService.Update] body to many mailboxes (at
+// most 500). The body states values, not deltas, so a retry converges on the
+// same settings. Each row answers as the single update would.
+//
+// Scope: PermWriteEmails; the member needs the manage-emails permission.
+func (s *EmailService) BulkUpdate(ctx context.Context, emailIDs []string, changes *EmailUpdateParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	if changes == nil {
+		changes = &EmailUpdateParams{}
+	}
+	body := struct {
+		EmailIDs []string           `json:"email_ids"`
+		Changes  *EmailUpdateParams `json:"changes"`
+	}{EmailIDs: emailIDs, Changes: changes}
+	return send[BulkMailboxResponse](ctx, s.client.post, "emails/bulk/update", body, opts)
 }
 
 // Behavior returns the mailbox's sending-behavior profile, substituting the

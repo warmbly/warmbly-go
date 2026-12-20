@@ -15,8 +15,31 @@ func TestMailboxVendorGraphKitRouting(t *testing.T) {
 	runExactCases(t, &got, []exactCase{
 		{"StartGraphKitVendorLink", func() error { _, _, e := c.Emails.StartGraphKitVendorLink(ctx); return e },
 			"POST", "/v1/emails/vendors/graphkit/link", "", ""},
-		{"CompleteGraphKitVendorLink", func() error { _, _, e := c.Emails.CompleteGraphKitVendorLink(ctx, "ls_1"); return e },
+		{"CompleteGraphKitVendorLink", func() error {
+			_, _, e := c.Emails.CompleteGraphKitVendorLink(ctx, &VendorLinkCompleteParams{SessionID: "ls_1"})
+			return e
+		},
 			"POST", "/v1/emails/vendors/graphkit/link/complete", "", `{"session_id":"ls_1"}`},
+		{"CompleteGraphKitVendorLink account", func() error {
+			_, _, e := c.Emails.CompleteGraphKitVendorLink(ctx, &VendorLinkCompleteParams{SessionID: "ls_1", MailboxLinkAccount: "vc_2"})
+			return e
+		}, "POST", "/v1/emails/vendors/graphkit/link/complete", "", `{"session_id":"ls_1","mailbox_link_account":"vc_2"}`},
+		{"PrepareGraphKitVendorLink", func() error { _, _, e := c.Emails.PrepareGraphKitVendorLink(ctx, "ws_1"); return e },
+			"POST", "/v1/emails/vendors/graphkit/link/prepare", "", `{"workspace_id":"ws_1"}`},
+		{"StartGraphKitVendorAccount new", func() error { _, _, e := c.Emails.StartGraphKitVendorAccount(ctx, ""); return e },
+			"POST", "/v1/emails/vendors/graphkit/link/account", "", ""},
+		{"StartGraphKitVendorAccount renew", func() error { _, _, e := c.Emails.StartGraphKitVendorAccount(ctx, "vc_2"); return e },
+			"POST", "/v1/emails/vendors/graphkit/link/account", "connection_id=vc_2", ""},
+		{"VendorMailboxPage default", func() error { _, _, e := c.Emails.VendorMailboxPage(ctx, "vc_1", nil); return e },
+			"GET", "/v1/emails/vendors/vc_1/mailboxes", "limit=50&offset=0", ""},
+		{"VendorMailboxPage active", func() error {
+			_, _, e := c.Emails.VendorMailboxPage(ctx, "vc_1", &VendorMailboxPageParams{Offset: 100, Limit: 500, ActiveOnly: true})
+			return e
+		}, "GET", "/v1/emails/vendors/vc_1/mailboxes", "limit=500&offset=100&status=active", ""},
+		{"ImportVendorMailboxes all non-admin", func() error {
+			_, _, e := c.Emails.ImportVendorMailboxes(ctx, "vc_1", &VendorImportParams{AllNonAdmin: true})
+			return e
+		}, "POST", "/v1/emails/vendors/vc_1/import", "", `{"all_non_admin":true,"options":{"settings":{}}}`},
 		{"SetVendorAutoAdd on", func() error { _, _, e := c.Emails.SetVendorAutoAdd(ctx, "vc_1", true); return e },
 			"PUT", "/v1/emails/vendors/vc_1/auto-add", "", `{"enabled":true}`},
 		{"SetVendorAutoAdd off", func() error { _, _, e := c.Emails.SetVendorAutoAdd(ctx, "vc_1", false); return e },
