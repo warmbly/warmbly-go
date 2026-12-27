@@ -466,6 +466,9 @@ type SocialLinkedWorkspace struct {
 type SocialPrice struct {
 	MonthlyMicros int64           `json:"monthly_micros"`
 	Tier          SocialPriceTier `json:"tier"`
+	// IncludedAccounts is how many accounts the plan covers; only accounts
+	// beyond it pay MonthlyMicros.
+	IncludedAccounts int `json:"included_accounts,omitempty"`
 }
 
 // SocialStatus is the workspace's social state.
@@ -525,7 +528,10 @@ type SocialChannelSpec struct {
 // SocialLinkStart is GraphKit's page where the customer approves linking a
 // GraphKit workspace they administer.
 type SocialLinkStart struct {
-	URL       string    `json:"url"`
+	URL string `json:"url"`
+	// SessionID is what [SocialService.CompleteLink] takes, for a client that
+	// cannot receive the return. An older server omits it.
+	SessionID string    `json:"session_id,omitempty"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
@@ -707,6 +713,9 @@ type SocialConnectQuote struct {
 	// Free is a reconnect, a linked GraphKit workspace, or an instance that
 	// charges nothing.
 	Free bool `json:"free"`
+	// Included means the plan covers this account, which also makes it Free.
+	// The quote does not reserve the place.
+	Included bool `json:"included,omitempty"`
 }
 
 // SocialConnectQuoteParams narrows [SocialService.ConnectQuote].
@@ -974,8 +983,10 @@ type SocialInmailCredits struct {
 type SocialAccountBilling struct {
 	Mode SocialBillingMode `json:"mode"`
 	// MonthlyMicros is the seat's monthly price; nil for a linked seat.
-	MonthlyMicros *int64     `json:"monthly_micros"`
-	PaidThrough   *time.Time `json:"paid_through"`
+	MonthlyMicros *int64 `json:"monthly_micros"`
+	// Included reports a seat the plan covers.
+	Included    bool       `json:"included,omitempty"`
+	PaidThrough *time.Time `json:"paid_through"`
 	// UnpaidSince is set while the seat's month went unpaid.
 	UnpaidSince *time.Time `json:"unpaid_since"`
 }
@@ -987,11 +998,15 @@ type SocialAccount struct {
 	Channel      SocialChannel       `json:"channel"`
 	Status       SocialAccountStatus `json:"status"`
 	StatusReason *string             `json:"status_reason"`
-	DisplayName  string              `json:"display_name"`
-	Headline     string              `json:"headline"`
-	AvatarURL    string              `json:"avatar_url"`
-	ProfileURL   string              `json:"profile_url"`
-	PublicID     string              `json:"public_id"`
+	// InvitePause says why LinkedIn invitations are paused while the account
+	// keeps running; nil when they are not. See
+	// [SocialService.ResumeInvites].
+	InvitePause *string `json:"invite_pause,omitempty"`
+	DisplayName string  `json:"display_name"`
+	Headline    string  `json:"headline"`
+	AvatarURL   string  `json:"avatar_url"`
+	ProfileURL  string  `json:"profile_url"`
+	PublicID    string  `json:"public_id"`
 	// Licenses are the LinkedIn products the account holds.
 	Licenses []SocialLicense `json:"licences"` //nolint:misspell // wire name
 	// Limits, WeeklyLimits and their ceilings are keyed by action type,
@@ -1083,6 +1098,78 @@ func (s *SocialService) PauseAccount(ctx context.Context, id string, opts ...Req
 // Scope: PermManageSocial; the member needs the manage-emails permission.
 func (s *SocialService) ResumeAccount(ctx context.Context, id string, opts ...RequestOption) (*SocialAccount, *Response, error) {
 	return send[SocialAccount](ctx, s.client.post, socialAccountPath(id)+"/resume", nil, opts)
+}
+
+// ResumeInvites starts LinkedIn invitations again after
+// [SocialAccount.InvitePause], with a fresh sample. It does not lift a pause of
+// the whole account.
+//
+// Scope: PermManageSocial; the member needs the manage-emails permission.
+func (s *SocialService) ResumeInvites(ctx context.Context, id string, opts ...RequestOption) (*SocialAccount, *Response, error) {
+	return send[SocialAccount](ctx, s.client.post, socialAccountPath(id)+"/resume-invites", nil, opts)
+}
+
+// SocialCapacity is how a social account splits today between its campaigns.
+// Its wire names are camelCase.
+type SocialCapacity struct {
+	AccountID string    `json:"accountId"`
+	Timezone  string    `json:"timezone"`
+	AsOf      time.Time `json:"asOf"`
+	Status    string    `json:"status"`
+	// Actions are the account's limits and use per action type.
+	Actions   []SocialCapacityAction   `json:"actions"`
+	Campaigns []SocialCapacityCampaign `json:"campaigns"`
+	Queue     []SocialQueuedAction     `json:"queue"`
+}
+
+// SocialCapacityAction is one action type's limits and use.
+type SocialCapacityAction struct {
+	Type        SocialActionType `json:"type"`
+	DailyLimit  int              `json:"dailyLimit"`
+	Used        int              `json:"used"`
+	Remaining   int              `json:"remaining"`
+	WeeklyLimit int              `json:"weeklyLimit"`
+	WeeklyUsed  int              `json:"weeklyUsed"`
+}
+
+// SocialCapacityCampaign is one campaign's share of one action type.
+type SocialCapacityCampaign struct {
+	CampaignID       string           `json:"campaignId"`
+	Name             string           `json:"name"`
+	Priority         string           `json:"priority"`
+	AllocationMode   string           `json:"allocationMode"`
+	AllocationWeight int              `json:"allocationWeight"`
+	ReservedSlots    int              `json:"reservedSlots"`
+	Action           SocialActionType `json:"action"`
+	Used             int              `json:"used"`
+	// ExpectedToday is the day's total with the previewed campaign launched
+	// and PreviousExpectedToday without it. Both include Used.
+	ExpectedToday         int        `json:"expectedToday"`
+	PreviousExpectedToday int        `json:"previousExpectedToday"`
+	Demand                int        `json:"demand"`
+	NextAt                *time.Time `json:"nextAt"`
+	Reason                string     `json:"reason"`
+}
+
+// SocialQueuedAction is one upcoming action.
+type SocialQueuedAction struct {
+	CampaignID string           `json:"campaignId"`
+	Name       string           `json:"name"`
+	Action     SocialActionType `json:"action"`
+	FollowUp   bool             `json:"followUp"`
+	At         time.Time        `json:"at"`
+}
+
+// Capacity forecasts how the account splits today between campaigns. With a
+// campaignID it previews launching that saved campaign; empty reads the live
+// split.
+//
+// Scope: PermReadSocial and PermReadCampaigns; the member needs the
+// manage-emails and view-campaigns permissions.
+func (s *SocialService) Capacity(ctx context.Context, id, campaignID string, opts ...RequestOption) (*SocialCapacity, *Response, error) {
+	q := make(url.Values)
+	setNonEmpty(q, "campaign_id", campaignID)
+	return fetch[SocialCapacity](ctx, s.client, withQuery(socialAccountPath(id)+"/capacity", q), opts)
 }
 
 // ResyncAccount has GraphKit read the account again from its network.

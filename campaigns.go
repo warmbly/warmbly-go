@@ -132,6 +132,18 @@ type Campaign struct {
 	ID             string  `json:"id"`
 	UserID         string  `json:"user_id"`
 	OrganizationID *string `json:"organization_id,omitempty"`
+	// Priority is one of the CampaignPriority* constants. It breaks ties
+	// between campaigns sharing a sender and sets the automatic weight.
+	Priority string `json:"priority"`
+	// AllocationMode is one of the AllocationMode* constants: how each shared
+	// sender splits its day between campaigns.
+	AllocationMode string `json:"allocation_mode"`
+	// AllocationWeight is this campaign's share under
+	// [AllocationModeWeighted], 1 to 100; 0 derives it from Priority.
+	AllocationWeight int `json:"allocation_weight"`
+	// ReservedSlots is what each sender keeps for this campaign under
+	// [AllocationModeReserved], when capacity allows.
+	ReservedSlots int `json:"reserved_slots"`
 
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -145,6 +157,12 @@ type Campaign struct {
 	// StopOnCompanyReply halts a contact's sequence when anyone on their
 	// company domain replies.
 	StopOnCompanyReply bool `json:"stop_on_company_reply"`
+	// ExcludeContacted skips contacts reached or reserved in another campaign
+	// of the workspace.
+	ExcludeContacted bool `json:"exclude_contacted"`
+	// MaxPerCompany caps the distinct people reached per company across the
+	// workspace's campaigns; 0 is off.
+	MaxPerCompany int `json:"max_per_company"`
 	// OpenTracking enables open tracking via a tracking pixel.
 	OpenTracking bool `json:"open_tracking"`
 	// LinkTracking enables click tracking by rewriting links.
@@ -236,9 +254,14 @@ type Campaign struct {
 
 	// ESPMatchMode is [ESPMatchOff], [ESPMatchPrefer] or [ESPMatchStrict].
 	ESPMatchMode string `json:"esp_match_mode"`
+	// ESPRules override ESPMatchMode for single recipient providers. Empty
+	// means no rules.
+	ESPRules ESPRules `json:"esp_rules"`
 
 	// MaxNewLeadsPerDay throttles newly enrolled contacts; 0 means unlimited.
-	MaxNewLeadsPerDay  int  `json:"max_new_leads_per_day"`
+	MaxNewLeadsPerDay int `json:"max_new_leads_per_day"`
+	// PrioritizeNewLeads is kept for older servers. Current ones send due
+	// follow-ups first; use Priority to rank campaigns.
 	PrioritizeNewLeads bool `json:"prioritize_new_leads"`
 	// EntryDelayMinutes holds a contact's first email back this long after
 	// they entered the campaign; 0 sends it as soon as it is due.
@@ -485,6 +508,9 @@ type CampaignEstimateParams struct {
 	RampStart        *int  `json:"ramp_start,omitempty"`
 	RampIncrement    *int  `json:"ramp_increment,omitempty"`
 	RampCeiling      *int  `json:"ramp_ceiling,omitempty"`
+	// SenderAllocation projects another split of the shared senders; unset
+	// fields come from the saved campaign.
+	SenderAllocation
 }
 
 // CampaignEstimateResult is the projection from [CampaignService.Estimate]. It
@@ -680,6 +706,10 @@ type CampaignSegmentLink struct {
 type CampaignSegmentsResult struct {
 	Segments []CampaignSegmentLink `json:"data"`
 	Added    int                   `json:"added"`
+	// Withdrawn is how many leads left with a detached segment, and Contacted
+	// how many stayed because the campaign had already written to them.
+	Withdrawn int `json:"withdrawn"`
+	Contacted int `json:"contacted"`
 }
 
 // CampaignFormStats is one form the campaign's emails link to, with what the
@@ -717,8 +747,10 @@ type ABVariant struct {
 	IsControl bool           `json:"is_control"`
 	IsActive  bool           `json:"is_active"`
 	Metadata  map[string]any `json:"metadata,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
+	// PromotedAt is set when auto-promotion made this arm its step's winner.
+	PromotedAt *time.Time `json:"promoted_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
 }
 
 // ABVariantCreateParams creates an A/B variant. Only Name is required.
@@ -758,6 +790,8 @@ type ABAnalysis struct {
 	WinningRule string `json:"winning_rule"`
 	// Confidence is a qualitative reading, for example "high" or "low".
 	Confidence string `json:"confidence"`
+	// Steps is the contact-based result of every split scoped to one step.
+	Steps []ABStepAnalysis `json:"steps"`
 }
 
 // ABVariantMetrics is one variant's engagement in an [ABAnalysis].
@@ -830,6 +864,11 @@ type TestEmailParams struct {
 	// instead of the built-in sample one. It requires contact read access on
 	// top of the campaign permission.
 	ContactID string `json:"contact_id,omitempty"`
+	// ExpectedAttachmentIDs are the attachments reviewed for the step. When
+	// set, even to an empty slice, the test goes out only while the step still
+	// sends exactly those files, else it answers 409
+	// [ErrCodeTestAttachmentsChanged]. An older server ignores it.
+	ExpectedAttachmentIDs *[]string `json:"expected_attachment_ids,omitempty"`
 }
 
 // TestEmailResult confirms a test send.
@@ -867,6 +906,9 @@ type TemplatePreviewParams struct {
 	// StepID adds that step's own attachments to the campaign-wide ones. It
 	// only means something with CampaignID.
 	StepID string `json:"step_id,omitempty"`
+	// SavedCopy previews the saved step with the contact's own copy or A/B
+	// arm. It needs CampaignID, StepID and ContactID, and no Contact.
+	SavedCopy bool `json:"saved_copy,omitempty"`
 }
 
 // TemplatePreviewInput is the sample contact merge tags are resolved against.
@@ -905,6 +947,14 @@ type TemplatePreviewResult struct {
 	// Personalized reports the lead has their own copy of StepID, which they
 	// get instead of the step's copy.
 	Personalized bool `json:"personalized,omitempty"`
+	// SavedCopy reports the preview used the saved step, and VariantID the A/B
+	// arm it picked, when one applies.
+	SavedCopy bool    `json:"saved_copy,omitempty"`
+	VariantID *string `json:"variant_id,omitempty"`
+	// Missing are the standard fields the contact has no value for.
+	Missing []string `json:"missing,omitempty"`
+	// HTMLFindings are problems mail clients would have with the HTML body.
+	HTMLFindings []HTMLFinding `json:"html_findings,omitempty"`
 }
 
 // TemplatePreviewFrom is the sender line of a rendered preview.
@@ -930,18 +980,25 @@ type TemplatePreviewAttachment struct {
 type CampaignCreateParams struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
+	SenderAllocation
 
 	StopOnReply   *bool `json:"stop_on_reply,omitempty"`
 	StopOnMeeting *bool `json:"stop_on_meeting,omitempty"`
 	// StopOnCompanyReply halts a lead when anyone on its company domain
 	// replies.
 	StopOnCompanyReply *bool `json:"stop_on_company_reply,omitempty"`
-	OpenTracking       *bool `json:"open_tracking,omitempty"`
-	LinkTracking       *bool `json:"link_tracking,omitempty"`
-	TextOnly           *bool `json:"text_only,omitempty"`
-	DailyLimit         *int  `json:"daily_limit,omitempty"`
-	UnsubscribeHeader  *bool `json:"unsubscribe_header,omitempty"`
-	RiskyEmails        *bool `json:"risky_emails,omitempty"`
+	// ExcludeContacted skips contacts reached or reserved in another campaign
+	// of the workspace.
+	ExcludeContacted *bool `json:"exclude_contacted,omitempty"`
+	// MaxPerCompany caps the distinct people reached per company, 0 to 10000;
+	// 0 is off.
+	MaxPerCompany     *int  `json:"max_per_company,omitempty"`
+	OpenTracking      *bool `json:"open_tracking,omitempty"`
+	LinkTracking      *bool `json:"link_tracking,omitempty"`
+	TextOnly          *bool `json:"text_only,omitempty"`
+	DailyLimit        *int  `json:"daily_limit,omitempty"`
+	UnsubscribeHeader *bool `json:"unsubscribe_header,omitempty"`
+	RiskyEmails       *bool `json:"risky_emails,omitempty"`
 	// UnsubscribeMode is one of the UnsubscribeMode* constants; the default
 	// is [UnsubscribeModeInherit].
 	UnsubscribeMode *string `json:"unsubscribe_mode,omitempty"`
@@ -977,9 +1034,12 @@ type CampaignCreateParams struct {
 	// cold ceiling. On create the server defaults it to true.
 	WarmupGraduation *bool `json:"warmup_graduation,omitempty"`
 
-	ESPMatchMode       *string `json:"esp_match_mode,omitempty"`
-	MaxNewLeadsPerDay  *int    `json:"max_new_leads_per_day,omitempty"`
-	PrioritizeNewLeads *bool   `json:"prioritize_new_leads,omitempty"`
+	ESPMatchMode *string `json:"esp_match_mode,omitempty"`
+	// ESPRules replaces every stored provider rule; a pointer to an empty map
+	// removes them all.
+	ESPRules           *ESPRules `json:"esp_rules,omitempty"`
+	MaxNewLeadsPerDay  *int      `json:"max_new_leads_per_day,omitempty"`
+	PrioritizeNewLeads *bool     `json:"prioritize_new_leads,omitempty"`
 	// EntryDelayMinutes holds the first email back after a contact enters.
 	EntryDelayMinutes *int `json:"entry_delay_minutes,omitempty"`
 	// Continuous keeps the campaign active and waiting when it runs out of
@@ -998,7 +1058,8 @@ type CampaignCreateParams struct {
 	// with its wait set. Steps can equally be added afterwards with
 	// [CampaignService.CreateStep].
 	Steps []StepInput `json:"steps,omitempty"`
-	// Variants seeds A/B variants for the first step.
+	// Variants seeds legacy campaign-wide A/B variants. For a split on one
+	// email use [StepInput.Variants].
 	Variants []ABVariantCreateParams `json:"variants,omitempty"`
 	// AdvancedOverrides seeds this campaign's outreach-policy overrides.
 	AdvancedOverrides *OutreachSettings `json:"advanced_overrides,omitempty"`
@@ -1013,6 +1074,10 @@ type StepInput struct {
 	BodySync  *bool  `json:"body_sync,omitempty"`
 	BodyCode  *bool  `json:"body_code,omitempty"`
 	WaitAfter *int   `json:"wait_after,omitempty"`
+	// Variants split this step. Names must be unique in the step and weights
+	// run from 1 to 100; one optional control row sets the original's weight.
+	// Leave [ABVariantCreateParams.StepID] empty.
+	Variants []ABVariantCreateParams `json:"variants,omitempty"`
 	// ThreadReply defaults to true: a step written here is a follow-up and
 	// replies in the conversation the first email started.
 	ThreadReply *bool `json:"thread_reply,omitempty"`
@@ -1027,6 +1092,9 @@ type StepInput struct {
 // CampaignUpdateParams updates a campaign. Nil fields are left unchanged, so a
 // zero value is never mistaken for "clear this".
 //
+// Status only needs the write_campaigns scope when it pauses the campaign or
+// returns it to draft; any other change of status also needs send_campaigns.
+//
 // Changing any schedule field (StartDate, EndDate, Timezone, Days, StartTime,
 // EndTime, ScheduleWindows) on an active campaign reschedules its next send
 // immediately. The explicit sender list is not editable here; use
@@ -1035,19 +1103,26 @@ type StepInput struct {
 type CampaignUpdateParams struct {
 	Name        *string `json:"name,omitempty"`
 	Description *string `json:"description,omitempty"`
-	Status      *string `json:"status,omitempty"`
+	SenderAllocation
+	Status *string `json:"status,omitempty"`
 
 	StopOnReply   *bool `json:"stop_on_reply,omitempty"`
 	StopOnMeeting *bool `json:"stop_on_meeting,omitempty"`
 	// StopOnCompanyReply halts a lead when anyone on its company domain
 	// replies.
 	StopOnCompanyReply *bool `json:"stop_on_company_reply,omitempty"`
-	OpenTracking       *bool `json:"open_tracking,omitempty"`
-	LinkTracking       *bool `json:"link_tracking,omitempty"`
-	TextOnly           *bool `json:"text_only,omitempty"`
-	DailyLimit         *int  `json:"daily_limit,omitempty"`
-	UnsubscribeHeader  *bool `json:"unsubscribe_header,omitempty"`
-	RiskyEmails        *bool `json:"risky_emails,omitempty"`
+	// ExcludeContacted skips contacts reached or reserved in another campaign
+	// of the workspace.
+	ExcludeContacted *bool `json:"exclude_contacted,omitempty"`
+	// MaxPerCompany caps the distinct people reached per company, 0 to 10000;
+	// 0 is off.
+	MaxPerCompany     *int  `json:"max_per_company,omitempty"`
+	OpenTracking      *bool `json:"open_tracking,omitempty"`
+	LinkTracking      *bool `json:"link_tracking,omitempty"`
+	TextOnly          *bool `json:"text_only,omitempty"`
+	DailyLimit        *int  `json:"daily_limit,omitempty"`
+	UnsubscribeHeader *bool `json:"unsubscribe_header,omitempty"`
+	RiskyEmails       *bool `json:"risky_emails,omitempty"`
 	// UnsubscribeMode is one of the UnsubscribeMode* constants.
 	UnsubscribeMode *string `json:"unsubscribe_mode,omitempty"`
 
@@ -1092,9 +1167,12 @@ type CampaignUpdateParams struct {
 	// cold ceiling. On create the server defaults it to true.
 	WarmupGraduation *bool `json:"warmup_graduation,omitempty"`
 
-	ESPMatchMode       *string `json:"esp_match_mode,omitempty"`
-	MaxNewLeadsPerDay  *int    `json:"max_new_leads_per_day,omitempty"`
-	PrioritizeNewLeads *bool   `json:"prioritize_new_leads,omitempty"`
+	ESPMatchMode *string `json:"esp_match_mode,omitempty"`
+	// ESPRules replaces every stored provider rule; a pointer to an empty map
+	// removes them all.
+	ESPRules           *ESPRules `json:"esp_rules,omitempty"`
+	MaxNewLeadsPerDay  *int      `json:"max_new_leads_per_day,omitempty"`
+	PrioritizeNewLeads *bool     `json:"prioritize_new_leads,omitempty"`
 	// EntryDelayMinutes holds the first email back after a contact enters.
 	EntryDelayMinutes *int `json:"entry_delay_minutes,omitempty"`
 	// Continuous keeps the campaign active and waiting when it runs out of
@@ -1269,7 +1347,8 @@ func (s *CampaignService) BulkStart(ctx context.Context, params *CampaignBulkPar
 }
 
 // BulkStop stops many campaigns. Stopping sets a state, so a retry converges.
-// Needs the send_campaigns and bulk_campaigns scopes.
+// Needs the bulk_campaigns scope with either send_campaigns or
+// write_campaigns.
 func (s *CampaignService) BulkStop(ctx context.Context, params *CampaignBulkParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
 	return s.bulk(ctx, "stop", params, opts)
 }
@@ -1295,7 +1374,7 @@ func (s *CampaignService) StartWithOptions(ctx context.Context, id string, param
 }
 
 // Stop pauses sending for a campaign. Leads keep their place and resume from
-// it on the next start.
+// it on the next start. Needs the send_campaigns or the write_campaigns scope.
 func (s *CampaignService) Stop(ctx context.Context, id string, opts ...RequestOption) (*CampaignStatusChange, *Response, error) {
 	return send[CampaignStatusChange](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/stop", nil, opts)
 }
@@ -1363,9 +1442,9 @@ func (s *CampaignService) ListSegments(ctx context.Context, id string, opts ...R
 // and turns [Campaign.Continuous] on. Every current member of a newly linked
 // segment is enrolled as a lead immediately, and contacts who enter a linked
 // segment later are enrolled automatically within about two minutes.
-// Enrolment is additive: a contact who leaves a segment keeps their lead row,
-// and unlinking a segment stops future enrolment without touching existing
-// leads. An active campaign wakes to send to the new leads; a completed one
+// A contact who leaves a segment keeps their lead row. Unlinking a segment
+// withdraws the leads it brought, except those the campaign already wrote to
+// or somebody added by hand. An active campaign wakes to send to the new leads; a completed one
 // restarts through the launch checks when a linked segment grows.
 //
 // An empty segmentIDs detaches every segment (the SDK sends an explicit empty
@@ -1377,6 +1456,19 @@ func (s *CampaignService) SetSegments(ctx context.Context, id string, segmentIDs
 	}
 	body := struct {
 		SegmentIDs []string `json:"segment_ids"`
+	}{SegmentIDs: segmentIDs}
+	return send[CampaignSegmentsResult](ctx, s.client.put, "campaigns/"+url.PathEscape(id)+"/segments", body, opts)
+}
+
+// LinkInitialSegments links 1 to 20 segments to a draft that has none yet, and
+// otherwise changes nothing and answers 409
+// [ErrCodeCampaignSegmentsNotInitial]. Use it to link the lists chosen when a
+// draft was created without replacing what a member has linked since. A server
+// that predates it answers 400. Needs the same scopes as
+// [CampaignService.SetSegments].
+func (s *CampaignService) LinkInitialSegments(ctx context.Context, id string, segmentIDs []string, opts ...RequestOption) (*CampaignSegmentsResult, *Response, error) {
+	body := struct {
+		SegmentIDs []string `json:"initial_segment_ids"`
 	}{SegmentIDs: segmentIDs}
 	return send[CampaignSegmentsResult](ctx, s.client.put, "campaigns/"+url.PathEscape(id)+"/segments", body, opts)
 }

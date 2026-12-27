@@ -237,3 +237,26 @@ func ExampleCampaignService_BulkStart() {
 		}
 	}
 }
+
+func ExampleCampaignService_BulkLeadHolds() {
+	client, _ := warmbly.New(warmbly.WithAPIKey("wmbly_..."))
+	ctx := context.Background()
+
+	// Read the holds, then resume exactly what was read. A lead somebody else
+	// changed in between reports lead_hold_changed in its row.
+	read, _, err := client.Campaigns.BulkLeadHolds(ctx, "cmp_1", []string{"cont_1", "cont_2"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	var expected []warmbly.ExpectedLeadHold
+	for _, r := range read.Results {
+		if r.Lead {
+			expected = append(expected, warmbly.ExpectedLeadHold{ContactID: r.ContactID, Hold: r.Hold})
+		}
+	}
+	res, _, err := client.Campaigns.BulkResumeLeadsWith(ctx, "cmp_1", &warmbly.CampaignLeadBulkHoldParams{ExpectedHolds: expected})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Succeeded, res.Failed)
+}

@@ -128,6 +128,28 @@ func (s *SkillService) List(ctx context.Context, opts ...RequestOption) ([]AISki
 	return fetchData[AISkill](ctx, s.client, "ai/skills", opts)
 }
 
+// BuiltinAISkill is a playbook every workspace starts with. A workspace skill
+// with the same name replaces it, or hides it when disabled.
+type BuiltinAISkill struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Content     string `json:"content"`
+	Enabled     bool   `json:"enabled"`
+}
+
+// Builtins returns the playbooks every workspace starts with. Session-only: an
+// API key gets an empty list.
+func (s *SkillService) Builtins(ctx context.Context, opts ...RequestOption) ([]BuiltinAISkill, *Response, error) {
+	var out struct {
+		Builtins []BuiltinAISkill `json:"builtins"`
+	}
+	resp, err := s.client.get(ctx, "ai/skills?include_builtins=true", &out, opts...)
+	if err != nil {
+		return nil, resp, err
+	}
+	return out.Builtins, resp, nil
+}
+
 // Create adds an AI skill.
 func (s *SkillService) Create(ctx context.Context, params *SkillCreateParams, opts ...RequestOption) (*AISkill, *Response, error) {
 	return send[AISkill](ctx, s.client.post, "ai/skills", params, opts)

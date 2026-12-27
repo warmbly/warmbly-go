@@ -807,6 +807,9 @@ const (
 	// SendCodeSendNotStarted: the send could not start just then. Nothing was
 	// sent, and Warmbly retries it.
 	SendCodeSendNotStarted = "SEND_NOT_STARTED"
+	// SendCodeProviderSkipped: the campaign's [ESPRules] now skip the
+	// recipient's email provider. Nothing was sent.
+	SendCodeProviderSkipped = "PROVIDER_SKIPPED"
 	// SendCodeThreadParentUnsent and SendCodeThreadParentUnconfirmed: a
 	// lead's next step waits because the email before it was never sent (it
 	// is offered again first), or is not confirmed as sent yet.

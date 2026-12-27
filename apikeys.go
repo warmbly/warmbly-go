@@ -179,6 +179,12 @@ const (
 	// A key or grant also never exceeds what its holder's role covers; see
 	// [PermissionCatalog.Grantable].
 	PermAppGrantable = PermFullAccess &^ (PermAPIKeys | PermManageTeam)
+
+	// PermAgentSignIn is the most a key from an emailed agent code may hold
+	// ([AuthService.VerifyAgentSignIn]). What mails people or buys something
+	// needs its owner to approve the request in the browser.
+	PermAgentSignIn = PermAppGrantable &^ (PermSendCampaigns | PermWriteUnibox |
+		PermManageReports | PermManageStore | PermManageSocial | PermGraphKit)
 )
 
 // API key lifecycle states returned in [APIKey.Status].

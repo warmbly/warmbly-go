@@ -331,6 +331,8 @@ type StoreDisconnected struct {
 type StoreNextBundle struct {
 	ChargeOn  time.Time `json:"charge_on"`
 	Mailboxes int       `json:"mailboxes"`
+	// AutoReloadEnabled reports whether the balance reloads by itself.
+	AutoReloadEnabled bool `json:"auto_reload_enabled"`
 	// SocialSeats are the social accounts collected in the same charge.
 	SocialSeats  int   `json:"social_seats"`
 	AmountMicros int64 `json:"amount_micros"`
@@ -384,9 +386,12 @@ type StoreStatus struct {
 	// domains alone can still be bought.
 	MailboxOrdersPaused bool `json:"mailbox_orders_paused"`
 	// Metered is false on an instance that does not bill its users.
-	Metered              bool   `json:"metered"`
-	Currency             string `json:"currency"`
-	MailboxMonthlyMicros int64  `json:"mailbox_monthly_micros"`
+	Metered bool `json:"metered"`
+	// MailboxRenewalWithoutAutoReload is how mailbox renewals are collected
+	// while automatic reload is off; nil when it does not apply.
+	MailboxRenewalWithoutAutoReload *StoreMailboxRenewalTerms `json:"mailbox_renewal_without_auto_reload,omitempty"`
+	Currency                        string                    `json:"currency"`
+	MailboxMonthlyMicros            int64                     `json:"mailbox_monthly_micros"`
 	// AfterFirstYearIncreaseMicros is what each mailbox's monthly price rises
 	// by from its first anniversary; zero when not metered.
 	AfterFirstYearIncreaseMicros int64             `json:"after_first_year_increase_micros,omitempty"`
@@ -412,6 +417,9 @@ type StoreStatus struct {
 	BillingDay *int `json:"billing_day"`
 	// NextBundle is the next monthly mailbox charge; nil when nothing is due.
 	NextBundle *StoreNextBundle `json:"next_bundle"`
+	// NextBundleUnavailable is true when the next charge could not be worked
+	// out, so a nil NextBundle does not mean nothing is due.
+	NextBundleUnavailable bool `json:"next_bundle_unavailable,omitempty"`
 	// DefaultForwardingURL is where new domains forward unless the buyer
 	// changes it; empty for none.
 	DefaultForwardingURL string `json:"default_forwarding_url"`
@@ -1328,4 +1336,12 @@ func StorePriceChangedQuote(err error) (*StoreQuote, bool) {
 		return nil, false
 	}
 	return d.Quote, true
+}
+
+// StoreMailboxRenewalTerms is how mailbox renewals are collected without
+// automatic reload.
+type StoreMailboxRenewalTerms struct {
+	// LeadDays is how many days before the renewal the card is charged.
+	LeadDays            int   `json:"lead_days"`
+	MinCardChargeMicros int64 `json:"min_card_charge_micros"`
 }

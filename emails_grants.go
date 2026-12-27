@@ -80,6 +80,8 @@ const (
 // and what a Google administrator has to authorize.
 type GrantConfig struct {
 	GoogleEnabled bool `json:"google_enabled"`
+	// GoogleNewGrants says this instance takes new Google Workspace grants.
+	GoogleNewGrants bool `json:"google_new_grants"`
 	// GoogleClientID and GoogleScopes are what the administrator authorizes
 	// under domain-wide delegation in the Google Admin console.
 	GoogleClientID   string   `json:"google_client_id,omitempty"`
@@ -115,6 +117,9 @@ type DomainGrant struct {
 	// Purchased is true for a grant made in a domain bought in the store;
 	// AdminEmail then names one of its mailboxes.
 	Purchased bool `json:"purchased"`
+	// CoversTenant is true when the tenant's administrator proved the grant:
+	// Domains then grows as domains are added to the tenant.
+	CoversTenant bool `json:"covers_tenant"`
 }
 
 // GoogleGrantStart says how the workspace proves it controls the domain.
@@ -301,6 +306,18 @@ func (s *EmailService) CreateMicrosoftConsentLink(ctx context.Context, domain st
 // token uses [EmailService.CreateMicrosoftConsentLink] instead.
 func (s *EmailService) StartMicrosoftGrant(ctx context.Context, opts ...RequestOption) (*MicrosoftGrantStart, *Response, error) {
 	return send[MicrosoftGrantStart](ctx, s.client.post, "emails/grants/microsoft/start", nil, opts)
+}
+
+// ReapproveMicrosoftGrant starts the consent again for an existing grant. Only
+// an administrator of that grant's organization can finish it; another is
+// refused with [ErrCodeMailboxGrantDomainMismatch].
+//
+// Session only; needs the manage-emails permission.
+func (s *EmailService) ReapproveMicrosoftGrant(ctx context.Context, grantID string, opts ...RequestOption) (*MicrosoftGrantStart, *Response, error) {
+	body := struct {
+		GrantID string `json:"grant_id"`
+	}{GrantID: grantID}
+	return send[MicrosoftGrantStart](ctx, s.client.post, "emails/grants/microsoft/start", body, opts)
 }
 
 // FinishMicrosoftGrant records the grant after the administrator consented,

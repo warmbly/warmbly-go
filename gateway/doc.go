@@ -36,6 +36,11 @@
 // topic that is refused raises [EventJoinFailed] and leaves the rest of the
 // session running; a workspace channel that is refused ends it.
 //
+// An API key limited to some mailboxes receives only events about those
+// mailboxes, plus workspace events with no mailbox behind them. Mail activity
+// that names no mailbox, such as [EventEmailSent], does not reach it, and
+// another mailbox's account topic is refused with "forbidden".
+//
 // # Delivery guarantees
 //
 // Every event carries a monotonic per-workspace sequence number. The client

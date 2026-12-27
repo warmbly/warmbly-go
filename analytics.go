@@ -93,14 +93,18 @@ type OverallStats struct {
 	// MachineClicks counts the contacts whose only clicks on a step came
 	// from automated fetchers (security gateways walking the links). They are
 	// not part of TotalClicks, which only ever counts a person's click.
-	MachineClicks   int64   `json:"machine_clicks"`
-	TotalReplies    int64   `json:"total_replies"`
-	TotalBounces    int64   `json:"total_bounces"`
-	OpenRate        float64 `json:"open_rate"`
-	ClickRate       float64 `json:"click_rate"`
-	ReplyRate       float64 `json:"reply_rate"`
-	BounceRate      float64 `json:"bounce_rate"`
-	ActiveCampaigns int     `json:"active_campaigns"`
+	MachineClicks int64   `json:"machine_clicks"`
+	TotalReplies  int64   `json:"total_replies"`
+	TotalBounces  int64   `json:"total_bounces"`
+	OpenRate      float64 `json:"open_rate"`
+	ClickRate     float64 `json:"click_rate"`
+	ReplyRate     float64 `json:"reply_rate"`
+	BounceRate    float64 `json:"bounce_rate"`
+	// OpenTrackedSent and ClickTrackedSent are the sends that carried an open
+	// pixel and tracked links, which OpenRate and ClickRate are measured over.
+	OpenTrackedSent  int64 `json:"open_tracked_sent"`
+	ClickTrackedSent int64 `json:"click_tracked_sent"`
+	ActiveCampaigns  int   `json:"active_campaigns"`
 	// ActiveAccounts is workspace-wide; a campaign filter does not narrow it.
 	ActiveAccounts int `json:"active_accounts"`
 }
@@ -135,7 +139,11 @@ type CampaignSummary struct {
 	OpenRate   float64 `json:"open_rate"`
 	ClickRate  float64 `json:"click_rate"`
 	ReplyRate  float64 `json:"reply_rate"`
-	BounceRate float64 `json:"bounce_rate,omitempty"`
+	// OpenTrackedSent and ClickTrackedSent are the sends that carried an open
+	// pixel and tracked links, which OpenRate and ClickRate are measured over.
+	OpenTrackedSent  int64   `json:"open_tracked_sent"`
+	ClickTrackedSent int64   `json:"click_tracked_sent"`
+	BounceRate       float64 `json:"bounce_rate,omitempty"`
 }
 
 // AccountHealthTotals counts mailboxes by health band.
@@ -235,6 +243,11 @@ type CampaignAnalyticsTotals struct {
 	// InterestedLeads counts distinct contacts with a positive reply, so a
 	// lead who answered two steps positively counts once.
 	InterestedLeads int64 `json:"interested_leads"`
+	// ExternalReplies counts replies recorded by hand
+	// ([CampaignService.RecordExternalReply]); Replies leaves them out, and
+	// TotalResponses is both together.
+	ExternalReplies int64 `json:"external_replies"`
+	TotalResponses  int64 `json:"total_responses"`
 	Bounces         int64 `json:"bounces"`
 	Unsubscribes    int64 `json:"unsubscribes"`
 	// ReplyBreakdown splits Replies by classification, plus the automated
@@ -245,7 +258,11 @@ type CampaignAnalyticsTotals struct {
 	ReplyRate      float64        `json:"reply_rate"`
 	// PositiveReplyRate is a percentage of EmailsSent.
 	PositiveReplyRate float64 `json:"positive_reply_rate"`
-	BounceRate        float64 `json:"bounce_rate"`
+	// OpenTrackedSent and ClickTrackedSent are the sends that carried an open
+	// pixel and tracked links, which OpenRate and ClickRate are measured over.
+	OpenTrackedSent  int64   `json:"open_tracked_sent"`
+	ClickTrackedSent int64   `json:"click_tracked_sent"`
+	BounceRate       float64 `json:"bounce_rate"`
 }
 
 // ReplyBreakdown is a cohort's replies by classification. The human classes
@@ -279,13 +296,17 @@ type StepAnalytics struct {
 	Replies         int64 `json:"replies"`
 	PositiveReplies int64 `json:"positive_replies"`
 	Bounces         int64 `json:"bounces"`
-	// The rates are percentages of this step's own EmailsSent, so steps that
+	// The rates are percentages of this step's own sends, so steps that
 	// reached different numbers of contacts still compare.
 	OpenRate          float64 `json:"open_rate"`
 	ClickRate         float64 `json:"click_rate"`
 	ReplyRate         float64 `json:"reply_rate"`
 	PositiveReplyRate float64 `json:"positive_reply_rate"`
-	BounceRate        float64 `json:"bounce_rate"`
+	// OpenTrackedSent and ClickTrackedSent are the sends that carried an open
+	// pixel and tracked links, which OpenRate and ClickRate are measured over.
+	OpenTrackedSent  int64   `json:"open_tracked_sent"`
+	ClickTrackedSent int64   `json:"click_tracked_sent"`
+	BounceRate       float64 `json:"bounce_rate"`
 }
 
 // CampaignComparison compares several campaigns over one window.
@@ -366,6 +387,8 @@ type DeliverabilityDashboard struct {
 	IntentOutOfOffice int64 `json:"intent_out_of_office"`
 	IntentQuestion    int64 `json:"intent_question"`
 	IntentNeutral     int64 `json:"intent_neutral"`
+	// IntentAutomated counts machine replies that are not vacation notices.
+	IntentAutomated int64 `json:"intent_automated"`
 
 	EmailsSent    int64   `json:"emails_sent"`
 	BounceRate    float64 `json:"bounce_rate"`
@@ -401,20 +424,29 @@ type DeliverabilityDashboard struct {
 // ProviderPlacement is one recipient provider's seed placement rollup: where
 // the seed messages landed.
 type ProviderPlacement struct {
-	Provider   string  `json:"provider"`
-	Samples    int64   `json:"samples"`
-	Inbox      int64   `json:"inbox"`
-	Promotions int64   `json:"promotions"`
-	Spam       int64   `json:"spam"`
-	Other      int64   `json:"other"`
-	InboxRate  float64 `json:"inbox_rate"`
-	SpamRate   float64 `json:"spam_rate"`
+	Provider string `json:"provider"`
+	// Label is the provider's display name.
+	Label      string `json:"label"`
+	Samples    int64  `json:"samples"`
+	Inbox      int64  `json:"inbox"`
+	Promotions int64  `json:"promotions"`
+	Spam       int64  `json:"spam"`
+	Other      int64  `json:"other"`
+	// Missing is copies that never arrived.
+	Missing   int64   `json:"missing"`
+	InboxRate float64 `json:"inbox_rate"`
+	SpamRate  float64 `json:"spam_rate"`
 }
 
 // WarmupDomainPlacement is one recipient domain's warmup placement rollup.
 // Delivered counts verified warmup arrivals; Spam the ones flagged into junk.
 type WarmupDomainPlacement struct {
-	Provider  string  `json:"provider"`
+	Provider string `json:"provider"`
+	// Label is the provider's display name.
+	Label string `json:"label"`
+	// Domain is empty on current servers, which group by Provider.
+	//
+	// Deprecated: use Label.
 	Domain    string  `json:"domain"`
 	Delivered int64   `json:"delivered"`
 	Spam      int64   `json:"spam"`
@@ -617,7 +649,7 @@ type ColdRamp struct {
 	Ceiling    int `json:"ceiling"`
 	MailboxCap int `json:"mailbox_cap"`
 	// DaysToFullCap is how many clean days remain before Ceiling reaches
-	// MailboxCap, 0 when it arrives today.
+	// MailboxCap, 0 when it arrives today and -1 when no date is known.
 	DaysToFullCap int `json:"days_to_full_cap"`
 	// Held is true when a recent spam placement is pausing the climb.
 	Held bool `json:"held"`

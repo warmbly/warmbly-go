@@ -476,6 +476,10 @@ type LeadConfig struct {
 	// on instances that do not meter.
 	EnrichCostUSD      float64 `json:"enrich_cost_usd"`
 	PersonEmailCostUSD float64 `json:"person_email_cost_usd"`
+	// WebReader is how a site that refuses a direct visit still gets read, and
+	// WebSearch how a missing site or address is searched for.
+	WebReader LeadWebFallback `json:"web_reader"`
+	WebSearch LeadWebFallback `json:"web_search"`
 	// ExportColumns are the business columns an export can carry and
 	// PersonColumns the extra ones of a one-row-per-person export.
 	ExportColumns        []LeadExportColumn `json:"export_columns"`
@@ -883,4 +887,13 @@ func (s *LeadService) DeletePerson(ctx context.Context, leadID, personID string,
 // Searching again converges on the same address, so a retry is safe.
 func (s *LeadService) FindPersonEmail(ctx context.Context, leadID, personID string, opts ...RequestOption) (*LeadPerson, *Response, error) {
 	return send[LeadPerson](ctx, s.client.post, "leads/"+url.PathEscape(leadID)+"/people/"+url.PathEscape(personID)+"/find-email", nil, opts)
+}
+
+// LeadWebFallback is one way past a site that turns the finder away.
+type LeadWebFallback struct {
+	Available bool `json:"available"`
+	// Sources are tried in order.
+	Sources []string `json:"sources"`
+	// CostUSD is what one search costs the balance; 0 when free.
+	CostUSD float64 `json:"cost_usd"`
 }

@@ -52,6 +52,10 @@ type MailboxConnectWarmup struct {
 type ConnectSMTPIMAPParams struct {
 	Email string `json:"email"`
 	Name  string `json:"name,omitempty"`
+	// WarmupDays are the days the mailbox warms up on, as a bitmask with
+	// Monday as bit 0: 31 is weekdays, 127 every day, and 0 follows the
+	// sending plan. It does not start warmup.
+	WarmupDays int `json:"warmup_days,omitempty"`
 	// SMTP is used for sending and IMAP for reading. Both are required.
 	SMTP   *MailboxCredentials   `json:"smtp"`
 	IMAP   *MailboxCredentials   `json:"imap"`

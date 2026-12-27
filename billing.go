@@ -47,6 +47,18 @@ type Subscription struct {
 
 	// IsEnterprise marks a subscription negotiated outside the plan catalog.
 	IsEnterprise bool `json:"is_enterprise"`
+	// Managed reports a plan granted by an operator rather than bought, while
+	// it is in force. Status then stays whatever it was, so decide whether a
+	// workspace is entitled from Managed as well.
+	Managed bool `json:"managed"`
+	// ManagedPlanID is the granted plan; PlanID keeps the one it pays for.
+	ManagedPlanID *string    `json:"managed_plan_id,omitempty"`
+	ManagedAt     *time.Time `json:"managed_at,omitempty"`
+	ManagedReason *string    `json:"managed_reason,omitempty"`
+	// ManagedUntil is when the grant ends; nil is open-ended.
+	ManagedUntil *time.Time `json:"managed_until,omitempty"`
+	// KeepsFreeWarmup marks a workspace that kept the free warmup allowance.
+	KeepsFreeWarmup bool `json:"keeps_free_warmup"`
 	// ManagedByAgencyID is set on an agency client: the agency whose
 	// subscription this workspace's plan mirrors. Such a workspace cannot buy
 	// a plan of its own (checkout answers 409 agency_billed).
@@ -183,6 +195,15 @@ type CreditContext struct {
 	ThreadID   string `json:"thread_id,omitempty"`
 	CampaignID string `json:"campaign_id,omitempty"`
 	ContactID  string `json:"contact_id,omitempty"`
+	// The names and ids below say what else the charge was for.
+	CampaignName   string `json:"campaign_name,omitempty"`
+	StepID         string `json:"step_id,omitempty"`
+	ContactEmail   string `json:"contact_email,omitempty"`
+	AutomationID   string `json:"automation_id,omitempty"`
+	AutomationName string `json:"automation_name,omitempty"`
+	NodeID         string `json:"node_id,omitempty"`
+	RunID          string `json:"run_id,omitempty"`
+	SessionID      string `json:"session_id,omitempty"`
 }
 
 // CreditTransaction is one row of the append-only credit ledger. Amount is
@@ -341,6 +362,15 @@ type CreditSettingsParams struct {
 	MemberLimitDaily   *int `json:"member_limit_daily,omitempty"`
 	MemberLimitWeekly  *int `json:"member_limit_weekly,omitempty"`
 	MemberLimitMonthly *int `json:"member_limit_monthly,omitempty"`
+	// The same limits in US dollars, which win over the credit figures.
+	SpendLimitDailyUSD    *float64 `json:"spend_limit_daily_usd,omitempty"`
+	SpendLimitWeeklyUSD   *float64 `json:"spend_limit_weekly_usd,omitempty"`
+	SpendLimitMonthlyUSD  *float64 `json:"spend_limit_monthly_usd,omitempty"`
+	MemberLimitDailyUSD   *float64 `json:"member_limit_daily_usd,omitempty"`
+	MemberLimitWeeklyUSD  *float64 `json:"member_limit_weekly_usd,omitempty"`
+	MemberLimitMonthlyUSD *float64 `json:"member_limit_monthly_usd,omitempty"`
+	// LowBalanceUSD is the balance at which an alert fires.
+	LowBalanceUSD *float64 `json:"low_balance_usd,omitempty"`
 
 	LowBalanceThreshold  int    `json:"low_balance_threshold,omitempty"`
 	AutoTopupEnabled     bool   `json:"auto_topup_enabled,omitempty"`

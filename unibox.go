@@ -59,6 +59,9 @@ type UniboxThread struct {
 	// AIDraftSkipReason says why the inbox agent wrote no draft for the
 	// message; nil when it did not skip it.
 	AIDraftSkipReason *string `json:"ai_draft_skip_reason,omitempty"`
+	// CampaignID is the campaign the conversation belongs to; nil when none of
+	// its messages is or answers a campaign send.
+	CampaignID *string `json:"campaign_id,omitempty"`
 }
 
 // UniboxMessage is a single message, as returned by [UniboxService.Get] and by
@@ -107,6 +110,19 @@ type UniboxMessage struct {
 	// case BodyPlain holds only the preview snippet. Show a notice rather than
 	// presenting the partial text as the whole message.
 	BodyTruncated bool `json:"body_truncated,omitempty"`
+	// The fields below are set on [UniboxService.Thread] rows only.
+
+	// AnswersMailboxID is the mailbox that sent the email this message
+	// replies to, when the reply landed in a different, shared inbox.
+	AnswersMailboxID *string `json:"answers_mailbox_id,omitempty"`
+	// SentCopy is true for a message filed in Sent. It is for display: a
+	// folder does not prove who wrote the message.
+	SentCopy *bool `json:"sent_copy,omitempty"`
+	// ReplyParentID is the stored message this one answers directly.
+	ReplyParentID *string `json:"reply_parent_id,omitempty"`
+	// ExcludeFromReply marks a draft or a filed forward, which is not part of
+	// the reply chain.
+	ExcludeFromReply bool `json:"exclude_from_reply,omitempty"`
 
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	CreatedAt time.Time `json:"created_at,omitempty"`
@@ -161,6 +177,12 @@ type UniboxOverview struct {
 	// SocialUnread counts social conversations with unread messages. It is
 	// nil without the social add-on, or for a key without [PermReadSocial].
 	SocialUnread *int64 `json:"social_unread,omitempty"`
+	// Automated counts conversations no person wrote in, which the other
+	// counts leave out.
+	Automated       int `json:"automated"`
+	AutomatedUnread int `json:"automated_unread"`
+	// Drafts counts threads with a mailbox draft or a pending agent draft.
+	Drafts int `json:"drafts"`
 
 	// Folders always lists all six canonical folders, zero-filled, in sidebar
 	// order.
@@ -290,6 +312,9 @@ type UniboxListParams struct {
 	// CategoryIDs matches threads carrying any of the given conversation
 	// labels.
 	CategoryIDs []string
+	// CampaignID matches a campaign's sends, their replies and the messages
+	// threaded with either. One outside the caller's grants is a 404.
+	CampaignID string
 }
 
 func (p *UniboxListParams) values() url.Values {
@@ -326,6 +351,7 @@ func (p *UniboxListParams) values() url.Values {
 	setNonEmpty(q, "email_id", p.EmailID)
 	setNonEmpty(q, "email_ids", strings.Join(p.EmailIDs, ","))
 	setNonEmpty(q, "category_ids", strings.Join(p.CategoryIDs, ","))
+	setNonEmpty(q, "campaign_id", p.CampaignID)
 	return q
 }
 
@@ -348,6 +374,18 @@ type UniboxReplyParams struct {
 	// [SendModeScheduled].
 	SendMode    string     `json:"send_mode,omitempty"`
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
+	// ForwardMessageID forwards that stored message under the body and the
+	// signature instead of replying. It discloses the message, so it also
+	// needs the read_unibox scope and access to the message's mailbox.
+	ForwardMessageID string `json:"forward_message_id,omitempty"`
+	// QuoteMessageID quotes that stored message under the reply, the way mail
+	// clients do, with the same extra access as a forward. Without it the
+	// reply carries only the body sent here. Ignored on a forward.
+	QuoteMessageID string `json:"quote_message_id,omitempty"`
+	// QuoteHistoryIDs adds the earlier messages
+	// [UniboxService.ReplyHistory] returned, in that order (at most 11). It
+	// needs QuoteMessageID and ThreadID; a chain that changed since is a 400.
+	QuoteHistoryIDs []string `json:"quote_history_ids,omitempty"`
 }
 
 // UniboxComposeParams sends a brand-new outbound email. Unlike a reply it is
@@ -434,15 +472,17 @@ type ComposeCandidate struct {
 // ComposeDraft is an autosaved compose draft. Ids are client-generated, which
 // makes the upsert idempotent under debounced autosave.
 type ComposeDraft struct {
-	ID             string    `json:"id"`
-	EmailAccountID *string   `json:"email_account_id,omitempty"`
-	To             []string  `json:"to"`
-	CC             []string  `json:"cc"`
-	BCC            []string  `json:"bcc"`
-	Subject        string    `json:"subject"`
-	Body           string    `json:"body"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID             string   `json:"id"`
+	EmailAccountID *string  `json:"email_account_id,omitempty"`
+	To             []string `json:"to"`
+	CC             []string `json:"cc"`
+	BCC            []string `json:"bcc"`
+	Subject        string   `json:"subject"`
+	Body           string   `json:"body"`
+	// BodyHTML is the formatted body, when the draft has one.
+	BodyHTML  string    `json:"body_html"`
+	UpdatedAt time.Time `json:"updated_at"`
+	CreatedAt time.Time `json:"created_at"`
 }
 
 // ComposeDraftParams is the body of an autosave. The server rejects a draft
@@ -455,6 +495,8 @@ type ComposeDraftParams struct {
 	BCC            []string `json:"bcc,omitempty"`
 	Subject        string   `json:"subject,omitempty"`
 	Body           string   `json:"body,omitempty"`
+	// BodyHTML is the formatted body, when the draft has one.
+	BodyHTML string `json:"body_html,omitempty"`
 }
 
 // AIDraft is a generated draft. It is never sent by the call that produced it.
@@ -495,7 +537,7 @@ const (
 )
 
 // AgentDraft is a reply the inbox agent suggested for an inbound human reply.
-// It is never sent until someone approves it.
+// It waits for approval unless [AgentDraft.AutomaticReply] is set.
 type AgentDraft struct {
 	ID             string `json:"id"`
 	OrganizationID string `json:"organization_id"`
@@ -513,6 +555,10 @@ type AgentDraft struct {
 	// InReplyTo is the Message-ID referenced on send.
 	InReplyTo string `json:"in_reply_to"`
 	Body      string `json:"body"`
+	// AutomaticReply is "interested", "details" or "meeting" when one of the
+	// workspace's [InboxReplyRules] will send the draft by itself, after at
+	// least 30 seconds. Discard it before then to stop it.
+	AutomaticReply string `json:"automatic_reply,omitempty"`
 	// IntentClass is how the agent read the inbound reply, and Confidence how
 	// sure it was.
 	IntentClass string  `json:"intent_class"`
@@ -609,6 +655,17 @@ func (s *UniboxService) MarkSeen(ctx context.Context, emailIDs []string, seen bo
 	return s.client.patch(ctx, "unibox/seen", body, nil, opts...)
 }
 
+// MarkThreadsSeen marks up to 500 whole conversations read or unread. Each
+// entry is a thread id, or a message id for mail that never got one. Needs the
+// write_unibox scope.
+func (s *UniboxService) MarkThreadsSeen(ctx context.Context, threadIDs []string, seen bool, opts ...RequestOption) (*Response, error) {
+	body := struct {
+		ThreadIDs []string `json:"thread_ids"`
+		Seen      bool     `json:"seen"`
+	}{ThreadIDs: threadIDs, Seen: seen}
+	return s.client.patch(ctx, "unibox/seen", body, nil, opts...)
+}
+
 // MarkFolderSeen marks every message in one canonical folder (a Folder*
 // constant) read or unread, workspace-wide. A folder sweep and an id list are
 // different requests: the server rejects a body that carries both, which is
@@ -681,6 +738,37 @@ func (s *UniboxService) DeleteDraft(ctx context.Context, id string, opts ...Requ
 	return s.client.delete(ctx, "unibox/drafts/"+url.PathEscape(id), opts...)
 }
 
+// Peek is [UniboxService.Get] without marking the message read. An older
+// server marks it read anyway. Needs the read_unibox scope.
+func (s *UniboxService) Peek(ctx context.Context, id string, opts ...RequestOption) (*UniboxMessage, *Response, error) {
+	return fetch[UniboxMessage](ctx, s.client, "unibox/"+url.PathEscape(id)+"?mark_seen=false", opts)
+}
+
+// ReplyHistory is the earlier part of a conversation a quoted message does not
+// already carry in its own body.
+type ReplyHistory struct {
+	// Messages run from the nearest parent back. Pass their ids, in this
+	// order, as [UniboxReplyParams.QuoteHistoryIDs].
+	Messages []ReplyHistoryMessage `json:"messages"`
+	// Notice says why the history is incomplete, for example "unavailable";
+	// empty when it is whole.
+	Notice string `json:"notice,omitempty"`
+}
+
+// ReplyHistoryMessage is one earlier message.
+type ReplyHistoryMessage struct {
+	ID        string    `json:"id"`
+	From      string    `json:"from"`
+	Date      time.Time `json:"date"`
+	BodyPlain string    `json:"body_plain"`
+}
+
+// ReplyHistory previews the earlier messages a reply quoting id could add,
+// without marking anything read. Needs the read_unibox scope.
+func (s *UniboxService) ReplyHistory(ctx context.Context, id string, opts ...RequestOption) (*ReplyHistory, *Response, error) {
+	return fetch[ReplyHistory](ctx, s.client, "unibox/"+url.PathEscape(id)+"/reply-history", opts)
+}
+
 // --- inbox-agent drafts ---
 
 // AgentDrafts returns the workspace's pending inbox-agent drafts, newest
@@ -712,6 +800,18 @@ func (s *UniboxService) ApproveAgentDraft(ctx context.Context, id, body string, 
 	return send[SendResult](ctx, s.client.post, "unibox/agent-drafts/"+url.PathEscape(id)+"/approve", req, opts)
 }
 
+// ApproveReviewedAgentDraft is [UniboxService.ApproveAgentDraft] that sends the
+// reviewed body only while the draft still has the reviewed subject. A draft
+// that changed since answers 409 [ErrCodeDraftChanged] with nothing sent. The
+// body is required. An older server ignores the check.
+func (s *UniboxService) ApproveReviewedAgentDraft(ctx context.Context, id, body, subject string, opts ...RequestOption) (*SendResult, *Response, error) {
+	req := struct {
+		Body            string `json:"body"`
+		ExpectedSubject string `json:"expected_subject"`
+	}{Body: body, ExpectedSubject: subject}
+	return send[SendResult](ctx, s.client.post, "unibox/agent-drafts/"+url.PathEscape(id)+"/approve", req, opts)
+}
+
 // DiscardAgentDraft throws an agent draft away unsent.
 func (s *UniboxService) DiscardAgentDraft(ctx context.Context, id string, opts ...RequestOption) (*Response, error) {
 	return s.client.post(ctx, "unibox/agent-drafts/"+url.PathEscape(id)+"/discard", nil, nil, opts...)
@@ -732,6 +832,28 @@ func (s *UniboxService) Snooze(ctx context.Context, threadID string, until time.
 		SnoozedUntil time.Time `json:"snoozed_until"`
 	}{ThreadID: threadID, SnoozedUntil: until}
 	return send[UniboxSnooze](ctx, s.client.post, "unibox/snooze", body, opts)
+}
+
+// SnoozeMany hides several conversations until the given time and returns
+// their snoozes.
+func (s *UniboxService) SnoozeMany(ctx context.Context, threadIDs []string, until time.Time, opts ...RequestOption) ([]UniboxSnooze, *Response, error) {
+	body := struct {
+		ThreadIDs    []string  `json:"thread_ids"`
+		SnoozedUntil time.Time `json:"snoozed_until"`
+	}{ThreadIDs: threadIDs, SnoozedUntil: until}
+	// One conversation answers with the bare snooze, several with a list.
+	var out struct {
+		Data []UniboxSnooze `json:"data"`
+		UniboxSnooze
+	}
+	resp, err := s.client.post(ctx, "unibox/snooze", body, &out, opts...)
+	if err != nil {
+		return nil, resp, err
+	}
+	if out.Data == nil && out.ID != "" {
+		return []UniboxSnooze{out.UniboxSnooze}, resp, nil
+	}
+	return out.Data, resp, nil
 }
 
 // Unsnooze returns a snoozed thread to the inbox immediately. It is
