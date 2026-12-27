@@ -124,6 +124,16 @@ func TestBacklogSyncDecode(t *testing.T) {
 		t.Errorf("settings = %+v", settings)
 	}
 
+	// SetCampaignSegments' answer.
+	var linked CampaignSegmentsResult
+	if err := json.Unmarshal([]byte(`{"data":[],"added":1,"withdrawn":4,"contacted":2}`), &linked); err != nil || linked.Withdrawn != 4 || linked.Contacted != 2 {
+		t.Errorf("linked = %+v, %v", linked, err)
+	}
+	var twoFA TwoFAStatus
+	if err := json.Unmarshal([]byte(`{"enabled":true,"confirmed_at":"2026-12-01T00:00:00Z","recovery_codes_remaining":7,"recovery_codes_total":10}`), &twoFA); err != nil || twoFA.RecoveryCodesRemaining != 7 || twoFA.ConfirmedAt == nil {
+		t.Errorf("two-factor = %+v, %v", twoFA, err)
+	}
+
 	var life SendLifecycleState
 	if err := json.Unmarshal([]byte(`{"state":"active","advisor_cap":0,"advisor_reason":"Spam placement"}`), &life); err != nil || life.AdvisorCap == nil || *life.AdvisorCap != 0 {
 		t.Errorf("lifecycle = %+v, %v", life, err)

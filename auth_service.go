@@ -185,6 +185,12 @@ type OnboardingParams struct {
 // TwoFAStatus reports whether the account has two-factor enabled.
 type TwoFAStatus struct {
 	Enabled bool `json:"enabled"`
+	// ConfirmedAt is when two-factor was turned on.
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+	// RecoveryCodesRemaining is how many recovery codes are still unused, out
+	// of RecoveryCodesTotal.
+	RecoveryCodesRemaining int `json:"recovery_codes_remaining"`
+	RecoveryCodesTotal     int `json:"recovery_codes_total"`
 }
 
 // TwoFAEnrollment is what a new authenticator needs to be set up.

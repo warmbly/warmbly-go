@@ -156,7 +156,9 @@ changes are breaking.
   `Organization.Timezone` and `Category`; `Role.ActsInScope`; form triage;
   `LeadSyncSource.SegmentIDs`; `LeadConfig.WebReader` and `WebSearch`;
   `CreditContext`'s names and ids; `DomainAuthCheck.DKIMStatus`;
-  `Identity.AgencyID`; and the workspace ids on the pool link and cloud link
+  `Identity.AgencyID`; the recovery code counts on `TwoFAStatus`;
+  `FormsConfig.TriageAvailable`; `CampaignSegmentsResult.Withdrawn` and
+  `Contacted`; and the workspace ids on the pool link and cloud link
   types.
 
 - `BillingService.PremiumPool` and `SetPremiumPool` ask for the current

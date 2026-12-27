@@ -706,6 +706,10 @@ type CampaignSegmentLink struct {
 type CampaignSegmentsResult struct {
 	Segments []CampaignSegmentLink `json:"data"`
 	Added    int                   `json:"added"`
+	// Withdrawn is how many leads left with a detached segment, and Contacted
+	// how many stayed because the campaign had already written to them.
+	Withdrawn int `json:"withdrawn"`
+	Contacted int `json:"contacted"`
 }
 
 // CampaignFormStats is one form the campaign's emails link to, with what the
@@ -1438,9 +1442,9 @@ func (s *CampaignService) ListSegments(ctx context.Context, id string, opts ...R
 // and turns [Campaign.Continuous] on. Every current member of a newly linked
 // segment is enrolled as a lead immediately, and contacts who enter a linked
 // segment later are enrolled automatically within about two minutes.
-// Enrolment is additive: a contact who leaves a segment keeps their lead row,
-// and unlinking a segment stops future enrolment without touching existing
-// leads. An active campaign wakes to send to the new leads; a completed one
+// A contact who leaves a segment keeps their lead row. Unlinking a segment
+// withdraws the leads it brought, except those the campaign already wrote to
+// or somebody added by hand. An active campaign wakes to send to the new leads; a completed one
 // restarts through the launch checks when a linked segment grows.
 //
 // An empty segmentIDs detaches every segment (the SDK sends an explicit empty

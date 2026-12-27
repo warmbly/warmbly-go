@@ -443,6 +443,9 @@ type FormsConfig struct {
 	// CaptchaAvailable reports whether the operator configured a captcha
 	// provider, which [Form.CaptchaEnabled] needs to take effect.
 	CaptchaAvailable bool `json:"captcha_available"`
+	// TriageAvailable reports whether the instance can classify submissions,
+	// which [Form.TriageEnabled] needs to take effect.
+	TriageAvailable bool `json:"triage_available"`
 }
 
 // FormSubmission is one public submit, kept verbatim.
