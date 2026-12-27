@@ -537,7 +537,10 @@ type DomainAuthCheck struct {
 	SPFRecord string `json:"spf_record,omitempty"`
 	// DKIMFound is advisory: selectors are not discoverable from DNS, so a
 	// missing DKIM never fails the domain on its own.
-	DKIMFound     bool     `json:"dkim_found"`
+	DKIMFound bool `json:"dkim_found"`
+	// DKIMStatus is what DKIMFound cannot say: "undetermined" means the probed
+	// selectors did not answer, which is not a missing record.
+	DKIMStatus    string   `json:"dkim_status"`
 	DKIMSelectors []string `json:"dkim_selectors,omitempty"`
 	DMARCFound    bool     `json:"dmarc_found"`
 	// DMARCPolicy is the record's p= value, or its sp= value when the policy
@@ -642,6 +645,10 @@ type MailboxCredentials struct {
 type SMTPIMAPParams struct {
 	Email string `json:"email"`
 	Name  string `json:"name,omitempty"`
+	// WarmupDays are the days the mailbox warms up on, as a bitmask with
+	// Monday as bit 0: 31 is weekdays, 127 every day, and 0 follows the
+	// sending plan. It does not start warmup.
+	WarmupDays int `json:"warmup_days,omitempty"`
 	// SMTP is used for sending and IMAP for reading. Both are required.
 	SMTP *MailboxCredentials `json:"smtp"`
 	IMAP *MailboxCredentials `json:"imap"`
@@ -793,6 +800,11 @@ type SendLifecycleState struct {
 	Since *time.Time `json:"since,omitempty"`
 	// Reason explains the transition, for example "held back by its owner".
 	Reason string `json:"reason,omitempty"`
+	// AdvisorCap is a temporary daily limit the Advisor put on the mailbox's
+	// campaign mail, 0 being paused, and AdvisorReason why. Releasing the
+	// mailbox clears it.
+	AdvisorCap    *int   `json:"advisor_cap,omitempty"`
+	AdvisorReason string `json:"advisor_reason,omitempty"`
 }
 
 // SendsCold reports whether the mailbox is in campaign rotation.
@@ -1199,7 +1211,9 @@ func (p *DailyPlan) HasLunch() bool {
 	return p.LunchStartMinute != nil && p.LunchEndMinute != nil
 }
 
-// List returns a page of connected mailboxes, newest first.
+// List returns a page of connected mailboxes, newest first. Needs the
+// read_emails scope; read_unibox alone also lists them, with only the identity,
+// signature, status, timezone and tags filled.
 func (s *EmailService) List(ctx context.Context, params *EmailListParams, opts ...RequestOption) (*Page[Email], error) {
 	return listJSON[Email](ctx, s.client, "emails", params.values(), opts...)
 }
@@ -1663,6 +1677,21 @@ func (s *EmailService) StartOAuth(ctx context.Context, provider string, opts ...
 		Provider string `json:"provider"`
 	}{Provider: provider}
 	return send[OAuthStartResult](ctx, s.client.post, "emails/onboarding/oauth/start", body, opts)
+}
+
+// MailboxOAuthStartParams begins a Gmail or Outlook sign-in.
+type MailboxOAuthStartParams struct {
+	// Provider is [ProviderGmail] or [ProviderOutlook].
+	Provider string `json:"provider"`
+	// LoginHint preselects the mailbox in the provider's picker.
+	LoginHint string `json:"login_hint,omitempty"`
+	// WarmupDays is the new mailbox's [SMTPIMAPParams.WarmupDays].
+	WarmupDays int `json:"warmup_days,omitempty"`
+}
+
+// StartOAuthWith is [EmailService.StartOAuth] with its options.
+func (s *EmailService) StartOAuthWith(ctx context.Context, params *MailboxOAuthStartParams, opts ...RequestOption) (*OAuthStartResult, *Response, error) {
+	return send[OAuthStartResult](ctx, s.client.post, "emails/onboarding/oauth/start", params, opts)
 }
 
 // FinishOAuth exchanges the authorization code for a connected mailbox. It

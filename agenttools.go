@@ -28,9 +28,9 @@ type AgentToolService service
 // AgentTool is one registry tool the caller is permitted to use, as returned
 // by [AgentToolService.List].
 //
-// The server does not report a tool's risk class or the scope it checks; the
-// list is already filtered to what the credential allows, so everything in it
-// is callable with the same credential.
+// The list is already filtered to what the credential allows. A tool that
+// sends mail is listed only when the workspace's [AgentPolicy] lets this
+// credential send.
 type AgentTool struct {
 	// Name is the identifier to pass to [AgentToolService.Call].
 	Name string `json:"name"`
@@ -41,6 +41,11 @@ type AgentTool struct {
 	// it drops into a function-calling client unchanged. It is always an
 	// object schema; a tool with no arguments has an empty properties map.
 	InputSchema json.RawMessage `json:"input_schema"`
+	// Risk is "read", "write" or "send", and Execution what a call would do
+	// under the workspace's [AgentPolicy]: one of the AgentExecution*
+	// constants. An older server reports neither.
+	Risk      string `json:"risk,omitempty"`
+	Execution string `json:"execution,omitempty"`
 }
 
 // Function converts the tool to the OpenAI function-calling shape, without a

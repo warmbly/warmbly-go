@@ -189,7 +189,7 @@ fmt.Println(created.ID)
 | `client.ToolMigrations` | Bringing campaigns, leads, mailboxes and blocklists over from another outreach tool |
 | `client.Salesforce` / `Apollo` / `Clay` | Provider-specific sync, imports and enrichment for those integrations |
 | `client.CompanyEnrich` | Company and people research through a connected CompanyEnrich account, and contact enrichment |
-| `client.Assistant` | The AI assistant's sessions, approvals and tool policies |
+| `client.Assistant` | The AI assistant's sessions, approvals, tool policies and agent autonomy |
 | `client.Agency` | Agencies: staff, client workspaces, the shared send pool and AI balance, cross-client inbox, purchases, billing, brand and agency API keys |
 | `client.Webhooks` | Endpoints, the event catalog, and the delivery log |
 | `client.APIKeys` | Keys, scopes and usage analytics |

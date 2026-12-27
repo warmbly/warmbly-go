@@ -149,6 +149,9 @@ type VendorLinkCompleteParams struct {
 	// the mailbox_link_account the dashboard return URL carries. Empty for a
 	// workspace-wide link.
 	MailboxLinkAccount string `json:"mailbox_link_account,omitempty"`
+	// AutoAdd controls whether a new connection imports future addresses that
+	// are not administrators; nil means it does.
+	AutoAdd *bool `json:"auto_add,omitempty"`
 }
 
 // VendorMailboxPageParams pages through a vendor account's mailboxes.
@@ -177,6 +180,11 @@ type VendorMailboxPage struct {
 type VendorLinkStart struct {
 	URL       string    `json:"url"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// SessionID and AccountID are what [VendorLinkCompleteParams] takes, for a
+	// client that cannot receive the vendor's return. An older server omits
+	// them.
+	SessionID string  `json:"session_id,omitempty"`
+	AccountID *string `json:"mailbox_link_account,omitempty"`
 }
 
 // VendorMailbox is one mailbox in a vendor account, as the picker shows it.

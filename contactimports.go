@@ -167,6 +167,37 @@ func (s *ContactService) SaveImportDraft(ctx context.Context, id string, params 
 	return send[ContactImport](ctx, s.client.patch, "contacts/imports/"+url.PathEscape(id), params, opts)
 }
 
+// SaveImportDraftIf is [ContactService.SaveImportDraft] that writes only while
+// the draft is still at the revision last read ([ContactImport.UpdatedAt]),
+// and otherwise answers 409 [ErrCodeContactImportDraftChanged]. Each save
+// returns the next UpdatedAt. An older server ignores the check.
+//
+// Requires the WRITE_CONTACTS scope.
+func (s *ContactService) SaveImportDraftIf(ctx context.Context, id string, params *ContactImportParams, updatedAt time.Time, opts ...RequestOption) (*ContactImport, *Response, error) {
+	return send[ContactImport](ctx, s.client.patch, "contacts/imports/"+url.PathEscape(id), guardedImport(params, updatedAt), opts)
+}
+
+// StartImportIf is [ContactService.StartImport] that starts only while the
+// draft is still at the revision last read, and otherwise answers 409
+// [ErrCodeContactImportDraftChanged]. Once started, a retry succeeds only with
+// exactly the same options. An older server ignores the check.
+//
+// Requires the BULK_CONTACTS scope.
+func (s *ContactService) StartImportIf(ctx context.Context, id string, params *ContactImportParams, updatedAt time.Time, opts ...RequestOption) (*ContactImport, *Response, error) {
+	return send[ContactImport](ctx, s.client.post, "contacts/imports/"+url.PathEscape(id)+"/start", guardedImport(params, updatedAt), opts)
+}
+
+func guardedImport(params *ContactImportParams, updatedAt time.Time) any {
+	body := struct {
+		ContactImportParams
+		ExpectedUpdatedAt time.Time `json:"expected_updated_at"`
+	}{ExpectedUpdatedAt: updatedAt}
+	if params != nil {
+		body.ContactImportParams = *params
+	}
+	return body
+}
+
 // AnalyzeImport reads the whole draft under a mapping and reports what
 // starting it would do, writing nothing. It needs a user-backed credential.
 //

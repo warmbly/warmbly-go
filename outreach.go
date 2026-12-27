@@ -147,16 +147,20 @@ type DeliverabilityDashboardSettings struct {
 // OutreachSettings is the full advanced-outreach policy, either for the
 // organization or as a per-campaign override.
 type OutreachSettings struct {
-	BouncePipeline       BouncePipelineSettings          `json:"bounce_pipeline"`
-	TaskReliability      TaskReliabilitySettings         `json:"task_reliability"`
-	ABTesting            ABTestingSettings               `json:"ab_testing"`
-	ReplyIntent          ReplyIntentSettings             `json:"reply_intent"`
+	BouncePipeline  BouncePipelineSettings  `json:"bounce_pipeline"`
+	TaskReliability TaskReliabilitySettings `json:"task_reliability"`
+	ABTesting       ABTestingSettings       `json:"ab_testing"`
+	ReplyIntent     ReplyIntentSettings     `json:"reply_intent"`
+	// InboxTagging is what a classified reply may do.
+	InboxTagging         InboxTaggingSettings            `json:"inbox_tagging"`
 	SendTimeOptimization SendTimeOptimizationSettings    `json:"send_time_optimization"`
 	Preflight            PreflightValidationSettings     `json:"preflight"`
 	Dashboard            DeliverabilityDashboardSettings `json:"dashboard"`
 	// Unsubscribe is the in-body opt-out line campaigns inherit unless they
 	// set their own [Campaign.UnsubscribeMode].
 	Unsubscribe UnsubscribeSettings `json:"unsubscribe"`
+	// ExternalWarmup keeps other services' warmup mail out of the inbox.
+	ExternalWarmup ExternalWarmupSettings `json:"external_warmup"`
 	// Custom carries forward-compatible keys the server understands but this
 	// SDK release does not model.
 	Custom map[string]any `json:"custom,omitempty"`
@@ -235,4 +239,96 @@ type DeliverabilityEventParams struct {
 // the event asynchronously and answers 202 with no body.
 func (s *DeliverabilityService) Ingest(ctx context.Context, params *DeliverabilityEventParams, opts ...RequestOption) (*Response, error) {
 	return s.client.post(ctx, "deliverability/events", params, nil, opts...)
+}
+
+// InboxTaggingSettings are the actions a workspace lets a classified reply
+// take. The three reversible ones default on; suppression defaults off because
+// it is the one that cannot be undone.
+type InboxTaggingSettings struct {
+	// HoldOnNotNow parks the contact's sequences for NotNowHoldDays (1 to 90,
+	// default 30) when they answer "not now".
+	HoldOnNotNow   bool `json:"hold_on_not_now"`
+	NotNowHoldDays int  `json:"not_now_hold_days"`
+	// StopOnDeclined parks a contact with no end when they decline or say they
+	// are the wrong person. The hold shows on the lead and a member lifts it;
+	// nothing is unsubscribed or deleted.
+	StopOnDeclined bool `json:"stop_on_declined"`
+	// TaskOnCallRequest opens a CRM task for the mailbox owner when a reply
+	// asks for a call or proposes a time.
+	TaskOnCallRequest bool `json:"task_on_call_request"`
+	// SuppressOnRemovalRequest adds the sender to the suppression list when a
+	// reply asks to be removed and the classifier is strongly sure of it.
+	SuppressOnRemovalRequest bool `json:"suppress_on_removal_request"`
+	// Questions are the workspace's own tagging questions, asked alongside the
+	// built-in set, at most 10.
+	Questions []InboxTagQuestion `json:"questions"`
+	// Languages are the language codes the workspace's mail is written in (for
+	// example "en", "de", "ja"); empty uses the default set. An unsupported
+	// code fails with code "invalid_setting".
+	Languages []string `json:"languages"`
+	// ActionRequiredInInbox keeps automated notifications that need the
+	// recipient to act (a failed payment, a suspended account) in the inbox,
+	// labeled, instead of the Automated view.
+	ActionRequiredInInbox bool `json:"action_required_in_inbox"`
+}
+
+// Question types of [InboxTagQuestion.Type].
+const (
+	// InboxTagQuestionYesNo applies Label on yes.
+	InboxTagQuestionYesNo = "yes_no"
+	// InboxTagQuestionChoice applies the label of the option it picked.
+	InboxTagQuestionChoice = "choice"
+)
+
+// Actions a matching reply may take, in [InboxTagAction.Type].
+const (
+	InboxTagActionNone = ""
+	InboxTagActionHold = "hold"
+	InboxTagActionStop = "stop"
+	InboxTagActionTask = "task"
+)
+
+// InboxTagQuestion is one workspace-defined tagging question. The server mints
+// ID when it is empty; a question needs text (300 characters at most), a label
+// of up to 40 characters, and for a choice question 2 to 8 options. Labels use
+// letters, digits and single spaces or hyphens, and must be unique across
+// every question and option.
+type InboxTagQuestion struct {
+	// ID keys the answer in stored verdicts: lower-case letters and digits,
+	// at most 16.
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Question string `json:"question"`
+	Label    string `json:"label,omitempty"`
+	// Action is what a yes answer does.
+	Action  InboxTagAction   `json:"action"`
+	Choices []InboxTagChoice `json:"choices,omitempty"`
+	// Automated also asks the question of automated notifications; a match
+	// labels the conversation and keeps it in the inbox, and never acts.
+	Automated bool `json:"automated,omitempty"`
+}
+
+// InboxTagChoice is one option of a choice question. Description, required
+// and at most 200 characters, tells the classifier when to pick it.
+type InboxTagChoice struct {
+	Label       string         `json:"label"`
+	Description string         `json:"description"`
+	Action      InboxTagAction `json:"action"`
+}
+
+// InboxTagAction is what a matching reply may do: one of the InboxTagAction*
+// constants, with HoldDays (1 to 365, default 30) for a hold.
+type InboxTagAction struct {
+	Type     string `json:"type"`
+	HoldDays int    `json:"hold_days,omitempty"`
+}
+
+// ExternalWarmupSettings hides mail other warmup services exchange.
+type ExternalWarmupSettings struct {
+	// HideWarmblyMarked hides mail carrying a Warmbly warmup marker this
+	// instance cannot verify.
+	HideWarmblyMarked bool `json:"hide_warmbly_marked"`
+	// Tags are the codes other services put in each warmup email, matched
+	// whatever their case.
+	Tags []string `json:"tags"`
 }

@@ -357,6 +357,10 @@ type AutomationTestParams struct {
 	// recorded as [NodeStatusSkipped] and never previewed, but the walk still
 	// follows their edges so later steps are shown.
 	SkipNodeIDs []string `json:"skip_node_ids,omitempty"`
+	// ExpectedUpdatedAt runs the test only while the automation is still at
+	// this revision ([Automation.UpdatedAt]), and otherwise answers 409
+	// [ErrCodeAutomationChanged] before any AI step is charged.
+	ExpectedUpdatedAt *time.Time `json:"expected_updated_at,omitempty"`
 }
 
 // AutomationCreateParams creates an automation.

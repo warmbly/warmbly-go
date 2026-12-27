@@ -36,6 +36,9 @@ type CloudLinkService service
 type CloudLinkConnection struct {
 	// CloudURL is the Warmbly Cloud API the instance is linked to.
 	CloudURL string `json:"cloud_url"`
+	// OrganizationID is the local workspace the link belongs to; nil on a link
+	// that covers the whole instance.
+	OrganizationID *string `json:"organization_id,omitempty"`
 	// InstanceID is the instance's ID on the cloud, as
 	// [PoolLinkInstance.ID] on the workspace's side.
 	InstanceID string `json:"instance_id"`
@@ -48,14 +51,19 @@ type CloudLinkConnection struct {
 	// LastError the failure from the most recent attempt, if it failed.
 	LastSyncedAt *time.Time `json:"last_synced_at,omitempty"`
 	LastError    string     `json:"last_error,omitempty"`
+	// DisconnectPending is true while the link is being taken down.
+	DisconnectPending bool `json:"disconnect_pending,omitempty"`
 }
 
 // CloudLinkStatus is the dashboard's view of the link.
 type CloudLinkStatus struct {
 	// Connected reports whether the instance holds a link at all. Link is
 	// filled from the local row whenever it does.
-	Connected bool                 `json:"connected"`
-	Link      *CloudLinkConnection `json:"link,omitempty"`
+	Connected bool `json:"connected"`
+	// LegacyConnected reports a link that covers the whole instance rather
+	// than this workspace.
+	LegacyConnected bool                 `json:"legacy_connected"`
+	Link            *CloudLinkConnection `json:"link,omitempty"`
 	// Info is the cloud's own status document for this instance, including
 	// the pool allowance; it is set only when Reachable.
 	Info *PoolLinkInstanceInfo `json:"info,omitempty"`
@@ -79,6 +87,8 @@ type CloudLinkPendingConnect struct {
 	VerificationURL string `json:"verification_url"`
 	// CloudURL is the cloud the handshake was opened against.
 	CloudURL string `json:"cloud_url"`
+	// OrganizationID is the workspace being linked.
+	OrganizationID string `json:"organization_id"`
 	// ExpiresAt is when an unapproved code is retired.
 	ExpiresAt time.Time `json:"expires_at"`
 	// Interval is the minimum number of seconds between polls.

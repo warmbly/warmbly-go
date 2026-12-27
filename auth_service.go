@@ -69,8 +69,9 @@ type LoginParams struct {
 	Password  string `json:"password"`
 	Turnstile string `json:"turnstile,omitempty"`
 
-	// ReferralCode is the ?ref= code a signup arrived with, so the new
-	// workspace is attributed to its referrer.
+	// ReferralCode is not read by current servers.
+	//
+	// Deprecated: it has no effect.
 	ReferralCode string `json:"referral_code,omitempty"`
 	// Invite is a team-invitation token. On a deployment that runs
 	// invite-only registration ([AuthConfig.InvitesRequired]) it is what
@@ -85,6 +86,9 @@ type LoginParams struct {
 	// [AuthService.LoginConfirm] returned in [Session.DeviceToken]. Login
 	// only; it skips the emailed code on a browser the account has confirmed.
 	DeviceToken string `json:"device_token,omitempty"`
+	// Acquisition is where a signup came from, recorded once on the new
+	// workspace. Register only.
+	Acquisition *SignupAcquisition `json:"acquisition,omitempty"`
 }
 
 // AuthStep is the outcome of the first step of a sign-in or signup. Either
@@ -153,7 +157,9 @@ type UserSession struct {
 
 	// AuthProvider is how the session was created, for example "password",
 	// "passkey", "apple" or "google".
-	AuthProvider string    `json:"auth_provider"`
+	AuthProvider string `json:"auth_provider"`
+	// MFAVerified reports whether the session presented a second factor.
+	MFAVerified  bool      `json:"mfa_verified"`
 	CreatedAt    time.Time `json:"created_at"`
 	LastActiveAt time.Time `json:"last_active_at"`
 }
@@ -187,6 +193,14 @@ type TwoFAEnrollment struct {
 	// scannable otpauth:// URL.
 	Secret     string `json:"secret"`
 	OTPAuthURI string `json:"otpauth_uri"`
+	// Issuer, Account, Algorithm, Digits and Period are the same details, for
+	// an authenticator that takes them by hand.
+	Issuer    string `json:"issuer"`
+	Account   string `json:"account"`
+	Algorithm string `json:"algorithm"`
+	Digits    int    `json:"digits"`
+	// Period is how many seconds a code lasts.
+	Period int `json:"period"`
 }
 
 // TwoFARecoveryCodes are the single-use codes that get an account back when the
@@ -270,6 +284,9 @@ type AuthConfig struct {
 	// SSO or passkeys; [AuthService.Login] and [AuthService.Register] are then
 	// refused.
 	PasswordLogin bool `json:"password_login"`
+	// EmailSignIn reports whether an emailed link or code alone signs someone
+	// in ([AuthService.StartEmailSignIn]).
+	EmailSignIn bool `json:"email_sign_in"`
 	// LoginCode is [LoginCodeAlways], [LoginCodeNewDevice] or [LoginCodeOff].
 	LoginCode string `json:"login_code"`
 	// Registration is [RegistrationOpen], [RegistrationInviteOnly] or
@@ -294,6 +311,14 @@ type AuthConfig struct {
 	ProviderLabels map[string]string `json:"provider_labels,omitempty"`
 	// SelfHosted lets a client drop hosted-only affordances.
 	SelfHosted bool `json:"self_hosted"`
+	// GmailOAuthConnect is false when a new Gmail mailbox connects with an app
+	// password rather than Google sign-in.
+	GmailOAuthConnect bool `json:"gmail_oauth_connect"`
+	// APIURL is this API's own public base.
+	APIURL string `json:"api_url,omitempty"`
+	// Brand is what the deployment calls itself. Its fields are empty on an
+	// instance that configured none.
+	Brand DeploymentBrand `json:"brand"`
 	// BillingEnabled is false when the deployment runs without a billing
 	// provider: every feature is then unlocked and there is no trial or plan
 	// to show. SelfHosted alone does not imply it.
@@ -416,7 +441,7 @@ type CLIAuthPoll struct {
 	// Token is the minted API key (prefixed "wmbly_"). It is shown here and
 	// never again: store it before returning.
 	Token string `json:"token,omitempty"`
-	// APIKeyID identifies the key under Settings > API keys, which is where
+	// APIKeyID identifies the key under Resources > API Keys, which is where
 	// it can be revoked (or with [APIKeyService.RevokeSelf]).
 	APIKeyID *string `json:"api_key_id,omitempty"`
 	// Scopes is the granted permission mask; ScopeNames the same as names.
@@ -440,6 +465,10 @@ type CLIAuthRequest struct {
 	CLIVersion string   `json:"cli_version"`
 	Scopes     uint64   `json:"scopes"`
 	ScopeNames []string `json:"scope_names"`
+	// GrantedScopes and GrantedScopeNames are what an approval would grant,
+	// capped to the approver's role.
+	GrantedScopes     *uint64  `json:"granted_scopes,omitempty"`
+	GrantedScopeNames []string `json:"granted_scope_names,omitempty"`
 	// Status is one of the CLIAuth* constants.
 	Status string `json:"status"`
 	// OrganizationID is the workspace the key was minted in, once approved.
@@ -631,6 +660,23 @@ func (s *AuthService) ResetPasswordConfirm(ctx context.Context, session, passwor
 		Turnstile string `json:"turnstile,omitempty"`
 	}{Session: session, Password: password, Turnstile: turnstile}
 	return s.client.post(ctx, "auth/reset-password/confirm", body, nil, opts...)
+}
+
+// ResetPasswordConfirmParams completes a password reset.
+type ResetPasswordConfirmParams struct {
+	// Session is [ResetSession.Session].
+	Session   string `json:"session"`
+	Password  string `json:"password"`
+	Turnstile string `json:"turnstile,omitempty"`
+	// RevokeAPICredentials also ends the person's OAuth app authorizations and
+	// the API keys they created.
+	RevokeAPICredentials bool `json:"revoke_api_credentials,omitempty"`
+}
+
+// ResetPasswordConfirmWith is [AuthService.ResetPasswordConfirm] with the
+// option to revoke API credentials too.
+func (s *AuthService) ResetPasswordConfirmWith(ctx context.Context, params *ResetPasswordConfirmParams, opts ...RequestOption) (*Response, error) {
+	return s.client.post(ctx, "auth/reset-password/confirm", params, nil, opts...)
 }
 
 // Refresh exchanges a refresh token for a fresh token pair. See
@@ -825,7 +871,7 @@ func (s *AuthService) CLIAuthRequest(ctx context.Context, userCode string, opts 
 // ApproveCLIAuth approves a handshake and mints an ordinary API key into the
 // given workspace — not necessarily the session's, because a member of
 // several workspaces picks one on screen. An empty organizationID uses the
-// session's workspace. The key shows up under Settings > API keys and the
+// session's workspace. The key shows up under Resources > API Keys and the
 // result's [CLIAuthRequest.APIKeyID] names it. This route is session-only and
 // needs the manage-API-keys organization permission ([OrgPermManageAPIKeys]):
 // an API key must not be able to mint another one this way. A code that is no

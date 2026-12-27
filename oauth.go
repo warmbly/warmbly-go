@@ -43,7 +43,8 @@ type OAuthApp struct {
 	// ClientID is the public client identifier.
 	ClientID string `json:"client_id"`
 	// RedirectURIs are the exact URIs the authorization code may be returned
-	// to. They are matched exactly, not by prefix.
+	// to. They are matched exactly, not by prefix, except that a public
+	// client's loopback URI matches on any port.
 	RedirectURIs []string `json:"redirect_uris"`
 	// Scopes is the permission bitmask the app may request, built from the
 	// Perm* constants. Any scope except [PermAPIKeys] (see

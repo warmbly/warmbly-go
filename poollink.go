@@ -63,6 +63,9 @@ type PoolLinkStartParams struct {
 	InstanceURL string `json:"instance_url"`
 	// InstanceVersion is the instance's build, for support and compatibility.
 	InstanceVersion string `json:"instance_version"`
+	// RemoteOrganizationID is the workspace on the instance that is linking.
+	// It is required: a link belongs to one workspace on each side.
+	RemoteOrganizationID string `json:"remote_organization_id"`
 }
 
 // PoolLinkCodeGrant is the device-code grant that opens a handshake.
@@ -80,6 +83,8 @@ type PoolLinkCodeGrant struct {
 	ExpiresIn int `json:"expires_in"`
 	// Interval is the minimum number of seconds between polls.
 	Interval int `json:"interval"`
+	// WorkspaceScoped is true on a server that links one workspace at a time.
+	WorkspaceScoped bool `json:"workspace_scoped"`
 }
 
 // PoolLinkPollResult is one answer to [PoolLinkService.Poll].
@@ -117,7 +122,10 @@ type PoolLinkCode struct {
 	Status string `json:"status"`
 	// OrganizationID and InstanceID are set once the code has been approved.
 	OrganizationID *string `json:"organization_id,omitempty"`
-	InstanceID     *string `json:"instance_id,omitempty"`
+	// RemoteOrganizationID is the workspace on the instance; nil on a link
+	// that covers the whole instance.
+	RemoteOrganizationID *string `json:"remote_organization_id,omitempty"`
+	InstanceID           *string `json:"instance_id,omitempty"`
 	// ExpiresAt is when an unsettled code stops being approvable.
 	ExpiresAt time.Time `json:"expires_at"`
 	CreatedAt time.Time `json:"created_at"`
@@ -127,8 +135,11 @@ type PoolLinkCode struct {
 type PoolLinkInstance struct {
 	ID             string `json:"id"`
 	OrganizationID string `json:"organization_id"`
-	Name           string `json:"name"`
-	URL            string `json:"url"`
+	// RemoteOrganizationID is the workspace on the instance; nil on a link
+	// that covers the whole instance.
+	RemoteOrganizationID *string `json:"remote_organization_id,omitempty"`
+	Name                 string  `json:"name"`
+	URL                  string  `json:"url"`
 	// Version is the build the instance most recently reported.
 	Version string `json:"version"`
 	// CreatedBy is the member who approved the link, when still known.
@@ -163,6 +174,8 @@ type PoolLinkPlan struct {
 	MailboxLimit *int `json:"mailbox_limit"`
 	// Enrolled is how many linked mailboxes currently count against the cap.
 	Enrolled int `json:"enrolled"`
+	// Warming is how many of them have warmup on and not paused.
+	Warming int `json:"warming"`
 	// PriceUSD is the monthly price of the paid tier, for an upgrade prompt.
 	PriceUSD int `json:"price_usd"`
 	// UpgradeURL is where to send the operator to upgrade; empty when billing
@@ -171,6 +184,11 @@ type PoolLinkPlan struct {
 	// WarmupEntitled is false when the cloud workspace itself is not allowed
 	// to warm, in which case linked mailboxes will not warm either.
 	WarmupEntitled bool `json:"warmup_entitled"`
+	// ManageURL is the cloud's billing page; empty when billing is off.
+	ManageURL string `json:"manage_url,omitempty"`
+	// SubscriptionRequired is true when a linked instance may add no new
+	// mailboxes until the workspace pays.
+	SubscriptionRequired bool `json:"subscription_required,omitempty"`
 }
 
 // PoolLinkInstanceList is the answer to [PoolLinkService.ListInstances]: the
@@ -295,6 +313,8 @@ type PoolLinkWorkspaceMailbox struct {
 	Name  string `json:"name"`
 	// Provider is [ProviderGmail] or [ProviderOutlook].
 	Provider string `json:"provider"`
+	// MailHost is who hosts the mailbox, for example "google_workspace".
+	MailHost string `json:"mail_host"`
 	Status   string `json:"status"`
 }
 

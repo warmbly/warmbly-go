@@ -23,6 +23,9 @@ const (
 	// the next batch. It has no columns or sort; its layout is a
 	// [MailboxImportViewLayout] in [ViewPreferences.Layout].
 	ViewMailboxImport = "mailbox_import"
+	// ViewMailboxWarmupDays is the warmup days the next connected mailboxes
+	// start with. Its layout is a [MailboxWarmupDaysLayout].
+	ViewMailboxWarmupDays = "mailbox_warmup_days"
 )
 
 // MailboxImportViewLayout is the [ViewMailboxImport] layout: the warmup
@@ -33,6 +36,12 @@ type MailboxImportViewLayout struct {
 	WarmupMax       *int  `json:"warmup_max,omitempty"`
 	WarmupIncrease  *int  `json:"warmup_increase,omitempty"`
 	WarmupReplyRate *int  `json:"warmup_reply_rate,omitempty"`
+}
+
+// MailboxWarmupDaysLayout is the [ViewMailboxWarmupDays] layout.
+type MailboxWarmupDaysLayout struct {
+	// WarmupDays is the bitmask of [SMTPIMAPParams.WarmupDays].
+	WarmupDays *int `json:"warmup_days,omitempty"`
 }
 
 // ViewSort is the saved ordering of a list, in the contacts search's terms.

@@ -63,6 +63,8 @@ type SuppressedRecipient struct {
 	Kind   SuppressionKind   `json:"kind"`
 	Reason string            `json:"reason"`
 	Source SuppressionSource `json:"source"`
+	// BounceCause is what a bounce entry was about, when it was classified.
+	BounceCause string `json:"bounce_cause,omitempty"`
 	// CampaignID is the campaign whose send produced an automatic entry;
 	// nil for manual and import entries.
 	CampaignID *string `json:"campaign_id,omitempty"`
@@ -121,7 +123,10 @@ type SuppressionAddResult struct {
 	// Added is how many entries were written, counting values already on
 	// the list that were updated in place.
 	Added int `json:"added"`
-	// Skipped lists the values, as sent, that were neither a valid address
+	// Unchanged counts addresses an active unsubscribe, complaint or bounce
+	// already blocks, which keep their original entry.
+	Unchanged int `json:"unchanged,omitempty"`
+	// Skipped lists the values, as sent, that were neither one valid address
 	// nor a valid domain. They do not fail the request.
 	Skipped []string `json:"skipped"`
 }
@@ -150,8 +155,9 @@ func (s *SuppressionService) Add(ctx context.Context, params *SuppressionAddPara
 }
 
 // Delete lifts one entry so campaigns can email the address (or every
-// address at the domain) again. Removing an address entry also restores the
-// matching contact's subscribed flag. The removal is audited with the
+// address at the domain) again. Other entries still apply. Removing a team
+// entry restores the subscribed flag of the contacts it switched off, unless
+// something changed it since. The removal is audited with the
 // entry's value, kind and source, since lifting an opt-out the recipient
 // made themselves is what a compliance review looks for. Returns a 404 when
 // the entry is not in this organization.

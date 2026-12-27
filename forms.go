@@ -259,6 +259,12 @@ type Form struct {
 	// custom forms domain when it has one and the shared forms host
 	// otherwise. Empty when the install has no forms host configured.
 	ShareURL string `json:"share_url,omitempty"`
+	// RedirectURLActive is false when RedirectURL is not on one of the
+	// workspace's own domains, so visitors see SuccessMessage instead.
+	RedirectURLActive *bool `json:"redirect_url_active,omitempty"`
+	// TriageEnabled classifies each submission; junk is kept but creates no
+	// contact and joins no campaign.
+	TriageEnabled bool `json:"triage_enabled"`
 
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -407,6 +413,8 @@ type FormUpdateParams struct {
 	SegmentIDs     *[]string `json:"segment_ids,omitempty"`
 	AllowedDomains *[]string `json:"allowed_domains,omitempty"`
 	CaptchaEnabled *bool     `json:"captcha_enabled,omitempty"`
+	// TriageEnabled is [Form.TriageEnabled].
+	TriageEnabled *bool `json:"triage_enabled,omitempty"`
 }
 
 // MarshalJSON emits campaign_id as an explicit null when ClearCampaign is set,
@@ -453,8 +461,12 @@ type FormSubmission struct {
 	Data map[string]any `json:"data"`
 	// SourceURL is the page the form was submitted from (the host page for
 	// an embed, the hosted page otherwise).
-	SourceURL string    `json:"source_url"`
-	CreatedAt time.Time `json:"created_at"`
+	SourceURL string `json:"source_url"`
+	// Triage is one of the FormTriage* constants, empty when the submission
+	// was not classified, and TriageConfidence how sure the model was.
+	Triage           string    `json:"triage"`
+	TriageConfidence float64   `json:"triage_confidence"`
+	CreatedAt        time.Time `json:"created_at"`
 
 	// ContactEmail, ContactName and CampaignName are display summaries of
 	// the linked records, resolved at read time; empty when unlinked.
@@ -596,6 +608,10 @@ type FormsDomainStatus struct {
 	// shared forms host. Empty means the install has none, so nothing can
 	// verify.
 	CNAMETarget string `json:"cname_target"`
+	// TXTName and TXTValue are the ownership record a new domain needs beside
+	// the CNAME.
+	TXTName  string `json:"txt_name,omitempty"`
+	TXTValue string `json:"txt_value,omitempty"`
 	// Status is one of the FormsDomainStatus* constants.
 	Status string `json:"status"`
 	// Message is a human-readable explanation of Status.
@@ -792,3 +808,12 @@ func (s *FormService) SetDomain(ctx context.Context, domain string, opts ...Requ
 func (s *FormService) VerifyDomain(ctx context.Context, opts ...RequestOption) (*FormsDomainStatus, *Response, error) {
 	return send[FormsDomainStatus](ctx, s.client.post, "forms/domain/verify", nil, opts)
 }
+
+// Submission classes in [FormSubmission.Triage].
+const (
+	FormTriageBuyer     = "buyer"
+	FormTriageVendor    = "vendor"
+	FormTriageJobSeeker = "job_seeker"
+	FormTriageOther     = "other"
+	FormTriageJunk      = "junk"
+)

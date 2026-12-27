@@ -93,6 +93,7 @@ const (
 	MailboxImportFieldWarmupMax       MailboxImportField = "warmup_max"
 	MailboxImportFieldWarmupIncrease  MailboxImportField = "warmup_increase"
 	MailboxImportFieldWarmupReplyRate MailboxImportField = "warmup_reply_rate"
+	MailboxImportFieldWarmupDays      MailboxImportField = "warmup_days"
 	MailboxImportFieldReplyTo         MailboxImportField = "reply_to"
 	MailboxImportFieldSignature       MailboxImportField = "signature"
 	MailboxImportFieldTags            MailboxImportField = "tags"
@@ -157,9 +158,15 @@ type MailboxImportSettings struct {
 	WarmupMax       *int     `json:"warmup_max,omitempty"`
 	WarmupIncrease  *int     `json:"warmup_increase,omitempty"`
 	WarmupReplyRate *int     `json:"warmup_reply_rate,omitempty"`
-	ReplyTo         *string  `json:"reply_to,omitempty"`
-	Signature       *string  `json:"signature,omitempty"`
-	Timezone        *string  `json:"timezone,omitempty"`
+	// WarmupDays is the [SMTPIMAPParams.WarmupDays] bitmask for new mailboxes.
+	// UpdateExistingWarmupDays applies it to mailboxes already here too, which
+	// also needs the write_emails scope and
+	// [MailboxImportOnExistingUpdate].
+	WarmupDays               *int    `json:"warmup_days,omitempty"`
+	UpdateExistingWarmupDays bool    `json:"update_existing_warmup_days,omitempty"`
+	ReplyTo                  *string `json:"reply_to,omitempty"`
+	Signature                *string `json:"signature,omitempty"`
+	Timezone                 *string `json:"timezone,omitempty"`
 }
 
 // MailboxImportOptions are the non-file inputs of a preview or an import. It

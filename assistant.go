@@ -59,6 +59,14 @@ type PendingTool struct {
 	// human-readable rendering of it.
 	Args        json.RawMessage `json:"args"`
 	ArgsSummary string          `json:"args_summary,omitempty"`
+	// Arguments is the whole call as indented JSON, cut short when
+	// ArgumentsTruncated is set, and Preview what a send would transmit.
+	Arguments          string            `json:"arguments,omitempty"`
+	ArgumentsTruncated bool              `json:"arguments_truncated,omitempty"`
+	Preview            *AgentSendPreview `json:"preview,omitempty"`
+	// AlwaysAllowOffered reports whether the caller may answer with
+	// [ApprovalAlwaysAllow].
+	AlwaysAllowOffered bool `json:"always_allow_offered,omitempty"`
 }
 
 // AgentTranscript is a session rehydrated for display.
@@ -109,6 +117,9 @@ const (
 	AgentEventToolStart = "tool_start"
 	// AgentEventToolResult carries what a tool returned.
 	AgentEventToolResult = "tool_result"
+	// AgentEventToolSecret carries values a tool shows once, in
+	// [AgentEvent.Secrets].
+	AgentEventToolSecret = "tool_secret"
 	// AgentEventApprovalRequired pauses the run until
 	// [AssistantService.Approve] answers.
 	AgentEventApprovalRequired = "approval_required"
@@ -152,8 +163,10 @@ type AgentEvent struct {
 	Budget    int `json:"budget,omitempty"`
 	// CreditsRemaining is the balance after this step; FreeModel means nothing
 	// was charged.
-	CreditsRemaining int  `json:"credits_remaining,omitempty"`
-	FreeModel        bool `json:"free_model,omitempty"`
+	CreditsRemaining int `json:"credits_remaining,omitempty"`
+	// BalanceUSD is the workspace balance after this step.
+	BalanceUSD *float64 `json:"balance_usd,omitempty"`
+	FreeModel  bool     `json:"free_model,omitempty"`
 
 	// Code and Message are set on [AgentEventError].
 	Code    string `json:"code,omitempty"`
@@ -163,6 +176,18 @@ type AgentEvent struct {
 	EntityType string `json:"entity_type,omitempty"`
 	EntityID   string `json:"entity_id,omitempty"`
 	OpenURL    string `json:"open_url,omitempty"`
+	// Arguments is the whole call as indented JSON, cut short when
+	// ArgumentsTruncated is set, and Preview what a send would transmit.
+	Arguments          string            `json:"arguments,omitempty"`
+	ArgumentsTruncated bool              `json:"arguments_truncated,omitempty"`
+	Preview            *AgentSendPreview `json:"preview,omitempty"`
+	// AlwaysAllowOffered reports whether the caller may answer with
+	// [ApprovalAlwaysAllow].
+	AlwaysAllowOffered bool `json:"always_allow_offered,omitempty"`
+
+	// Secrets are set on [AgentEventToolSecret]: values shown once, and never
+	// kept in the transcript.
+	Secrets map[string]string `json:"secrets,omitempty"`
 }
 
 // MessageParams sends a message to the assistant.
@@ -231,10 +256,16 @@ func (s *AssistantService) SendMessage(ctx context.Context, sessionID string, pa
 
 // Approve answers a paused approval and streams the rest of the run. The
 // decision is [ApprovalApprove], [ApprovalDeny] or [ApprovalAlwaysAllow].
-func (s *AssistantService) Approve(ctx context.Context, sessionID, decision string, fn func(*AgentEvent) bool, opts ...RequestOption) (*Response, error) {
+//
+// toolCallID is the call being answered, from [AgentEvent.ToolCallID] on the
+// approval event or [PendingTool.ToolCallID]. It is required, so a late answer
+// cannot land on a different call: one the session no longer waits on reports
+// [ErrCodeApprovalNotPending].
+func (s *AssistantService) Approve(ctx context.Context, sessionID, toolCallID, decision string, fn func(*AgentEvent) bool, opts ...RequestOption) (*Response, error) {
 	body := struct {
-		Decision string `json:"decision"`
-	}{Decision: decision}
+		Decision   string `json:"decision"`
+		ToolCallID string `json:"tool_call_id"`
+	}{Decision: decision, ToolCallID: toolCallID}
 	return s.streamRun(ctx, "ai/sessions/"+url.PathEscape(sessionID)+"/approve", body, fn, opts)
 }
 
@@ -298,6 +329,9 @@ type MCPServer struct {
 	Enabled  bool   `json:"enabled"`
 	// DiscoveredTools is what the server advertised on the last refresh.
 	DiscoveredTools []MCPTool `json:"discovered_tools"`
+	// SearchTool names the discovered tool the workspace uses as its web
+	// search; empty for none.
+	SearchTool string `json:"search_tool"`
 	// LastError is why the most recent refresh failed, when it did.
 	LastError string    `json:"last_error,omitempty"`
 	CreatedBy *string   `json:"created_by,omitempty"`
@@ -311,6 +345,8 @@ type MCPTool struct {
 	Description string `json:"description"`
 	// InputSchema is the tool's JSON Schema.
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// SearchCapable says the tool can be picked as [MCPServer.SearchTool].
+	SearchCapable bool `json:"search_capable,omitempty"`
 }
 
 // MCPServerParams connects an MCP server.
@@ -329,6 +365,9 @@ type MCPServerUpdateParams struct {
 	Enabled *bool   `json:"enabled,omitempty"`
 	// Token replaces the stored credential.
 	Token *string `json:"token,omitempty"`
+	// SearchTool picks a discovered tool as the workspace's web search; an
+	// empty string clears it.
+	SearchTool *string `json:"search_tool,omitempty"`
 }
 
 // MCPServers returns the workspace's connected MCP servers.
@@ -355,4 +394,17 @@ func (s *AssistantService) DeleteMCPServer(ctx context.Context, id string, opts 
 // RefreshMCPServer re-discovers a connected server's tools.
 func (s *AssistantService) RefreshMCPServer(ctx context.Context, id string, opts ...RequestOption) (*MCPServer, *Response, error) {
 	return send[MCPServer](ctx, s.client.post, "ai/connections/"+url.PathEscape(id)+"/refresh", nil, opts)
+}
+
+// AgentSendPreview is what an approval would send.
+type AgentSendPreview struct {
+	From     string   `json:"from"`
+	To       []string `json:"to"`
+	Subject  string   `json:"subject"`
+	Body     string   `json:"body"`
+	BodyHTML string   `json:"body_html,omitempty"`
+	// Quoted and QuotedHTML are the answered message as it goes out under a
+	// reply.
+	Quoted     string `json:"quoted,omitempty"`
+	QuotedHTML string `json:"quoted_html,omitempty"`
 }

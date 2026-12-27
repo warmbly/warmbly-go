@@ -354,10 +354,19 @@ func (s *SegmentService) Delete(ctx context.Context, id string, opts ...RequestO
 // ignored. It returns how many rows changed. Pinning in (or clearing an
 // exclude) can admit new members, so linked campaigns are synced afterwards.
 func (s *SegmentService) SetMembers(ctx context.Context, id string, contactIDs []string, mode SegmentMemberMode, opts ...RequestOption) (int, *Response, error) {
+	return s.SetMembersOf(ctx, id, &IntegrationContactSelection{Contacts: contactIDs}, mode, opts...)
+}
+
+// SetMembersOf is [SegmentService.SetMembers] over a selection, so every
+// contact a search matches can be pinned without listing ids.
+func (s *SegmentService) SetMembersOf(ctx context.Context, id string, selection *IntegrationContactSelection, mode SegmentMemberMode, opts ...RequestOption) (int, *Response, error) {
 	body := struct {
-		Contacts []string          `json:"contacts"`
-		Mode     SegmentMemberMode `json:"mode"`
-	}{Contacts: contactIDs, Mode: mode}
+		IntegrationContactSelection
+		Mode SegmentMemberMode `json:"mode"`
+	}{Mode: mode}
+	if selection != nil {
+		body.IntegrationContactSelection = *selection
+	}
 	var out struct {
 		Updated int `json:"updated"`
 	}

@@ -28,6 +28,9 @@ type Identity struct {
 
 	OrganizationID   *string `json:"organization_id,omitempty"`
 	OrganizationName string  `json:"organization_name,omitempty"`
+	// AgencyID is set when the credential is an agency API key acting on one
+	// of its clients.
+	AgencyID *string `json:"agency_id,omitempty"`
 
 	// AuthType is [AuthTypeAPIKey], [AuthTypeOAuth] or [AuthTypeJWT].
 	AuthType string `json:"auth_type"`

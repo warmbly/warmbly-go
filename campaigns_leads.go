@@ -26,6 +26,9 @@ const (
 	// review off with [CampaignService.SetReview] lifts it; resuming the lead
 	// does not.
 	LeadHoldReview = "review"
+	// LeadHoldSendRecovery is a lead whose last send is not confirmed yet. Only
+	// the effective reads report it; it clears on its own.
+	LeadHoldSendRecovery = "send_recovery"
 )
 
 // Why a copied contact is or is not on the next email
@@ -68,6 +71,10 @@ type CampaignLeadPauseParams struct {
 	// Until is when the hold lifts. Nil holds with no end.
 	Until  *time.Time `json:"until"`
 	Reason string     `json:"reason,omitempty"`
+	// OnlyIfUnheld refuses with 409 [ErrCodeLeadAlreadyHeld] instead of
+	// replacing a live hold. A retry of a pause that landed answers the same,
+	// so read the hold first. An older server ignores it.
+	OnlyIfUnheld bool `json:"only_if_unheld,omitempty"`
 }
 
 // CampaignLeadCC is a contact copied on every email to one lead.
@@ -132,12 +139,18 @@ func (s *CampaignService) PauseLead(ctx context.Context, id, contactID string, p
 // CampaignLeadBulkHoldParams names the leads of a bulk pause or resume.
 type CampaignLeadBulkHoldParams struct {
 	// ContactIDs are at most 500 leads of the campaign; duplicates are
-	// ignored.
-	ContactIDs []string `json:"contact_ids"`
+	// ignored. Leave it nil when ExpectedHolds names the leads.
+	ContactIDs []string `json:"contact_ids,omitempty"`
 	// Until and Reason apply to every lead of a bulk pause, as in
 	// [CampaignLeadPauseParams]. A bulk resume ignores them.
 	Until  *time.Time `json:"until,omitempty"`
 	Reason string     `json:"reason,omitempty"`
+	// ExpectedHolds writes each lead only while its effective hold is still
+	// the reviewed one; a lead that changed since reports
+	// [ErrCodeLeadAlreadyHeld], [ErrCodeLeadHoldChanged] or
+	// [ErrCodeLeadHoldNotResumable] in its row. Send it without ContactIDs: an
+	// older server refuses that, where it would ignore the check otherwise.
+	ExpectedHolds []ExpectedLeadHold `json:"expected_holds,omitempty"`
 }
 
 // BulkPauseLeads holds many leads of one campaign, as [CampaignService.PauseLead]
@@ -155,6 +168,17 @@ func (s *CampaignService) BulkPauseLeads(ctx context.Context, id string, params 
 // write_campaigns and bulk_campaigns scopes.
 func (s *CampaignService) BulkResumeLeads(ctx context.Context, id string, contactIDs []string, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
 	body := CampaignLeadBulkHoldParams{ContactIDs: contactIDs}
+	return send[BulkMailboxResponse](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/leads/bulk/resume", body, opts)
+}
+
+// BulkResumeLeadsWith is [CampaignService.BulkResumeLeads] taking
+// [CampaignLeadBulkHoldParams.ExpectedHolds]; Until and Reason are ignored.
+// Needs the write_campaigns and bulk_campaigns scopes.
+func (s *CampaignService) BulkResumeLeadsWith(ctx context.Context, id string, params *CampaignLeadBulkHoldParams, opts ...RequestOption) (*BulkMailboxResponse, *Response, error) {
+	var body CampaignLeadBulkHoldParams
+	if params != nil {
+		body.ContactIDs, body.ExpectedHolds = params.ContactIDs, params.ExpectedHolds
+	}
 	return send[BulkMailboxResponse](ctx, s.client.post, "campaigns/"+url.PathEscape(id)+"/leads/bulk/resume", body, opts)
 }
 
@@ -337,6 +361,9 @@ type CampaignLeadSupply struct {
 	// WaitingOnSender is the due steps whose own mailbox has nothing left
 	// today.
 	WaitingOnSender int `json:"waiting_on_sender"`
+	// WaitingOnProviderLimit is the leads past today's limit for their email
+	// provider ([ESPRule.DailyLimit]).
+	WaitingOnProviderLimit int `json:"waiting_on_provider_limit"`
 	// NewLeadsStartedToday and MaxNewLeadsPerDay are the new-lead throttle;
 	// the cap is 0 when unlimited.
 	NewLeadsStartedToday int `json:"new_leads_started_today"`

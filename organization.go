@@ -125,6 +125,9 @@ type User struct {
 	// bitmask behind it. Both are only populated on the caller's own profile.
 	AdminPermissions uint64 `json:"admin_permissions,omitempty"`
 	IsAdmin          bool   `json:"is_admin,omitempty"`
+	// SessionMFAVerified reports whether the session making the request
+	// presented a second factor.
+	SessionMFAVerified bool `json:"session_mfa_verified,omitempty"`
 
 	// DeletionScheduledFor is set while the account is pending a hard delete.
 	DeletionScheduledAt  *time.Time `json:"deletion_scheduled_at,omitempty"`
@@ -145,9 +148,14 @@ func (u *User) PendingDeletion() bool { return u.DeletionScheduledFor != nil }
 
 // Organization is a workspace.
 type Organization struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Slug        *string   `json:"slug,omitempty"`
+	ID   string  `json:"id"`
+	Name string  `json:"name"`
+	Slug *string `json:"slug,omitempty"`
+	// Category is "standard", or "test" for a test workspace.
+	Category string `json:"category"`
+	// Timezone is the workspace's IANA zone: the default for new campaigns
+	// and for mailboxes without one. Empty means not set.
+	Timezone    string    `json:"timezone"`
 	AvatarURL   *string   `json:"avatar_url,omitempty"`
 	OwnerUserID string    `json:"owner_user_id"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -174,11 +182,14 @@ type Organization struct {
 	AILanguage string `json:"ai_language"`
 
 	// InboxAgentEnabled opts the workspace into the inbox agent, which drafts
-	// a suggested reply on an inbound human reply. It never sends on its own.
+	// a suggested reply on an inbound human reply. It sends on its own only
+	// under InboxReplyRules.
 	InboxAgentEnabled bool `json:"inbox_agent_enabled"`
 	// InboxAgentAllReplies extends the agent to replies in other
 	// conversations a workspace mailbox started.
 	InboxAgentAllReplies bool `json:"inbox_agent_all_replies"`
+	// InboxReplyRules are the replies the inbox agent may send by itself.
+	InboxReplyRules InboxReplyRules `json:"inbox_reply_rules"`
 	// AssistantSharedHistory makes AI assistant conversations visible to every
 	// member with the use-AI permission rather than only their author.
 	AssistantSharedHistory bool `json:"assistant_shared_history"`
@@ -380,7 +391,10 @@ type Role struct {
 	Description    string `json:"description"`
 	Color          string `json:"color"`
 	// Permissions is the role's grant, an OR of the OrgPerm* bits.
-	Permissions uint16    `json:"permissions"`
+	Permissions uint16 `json:"permissions"`
+	// ActsInScope lets a member restricted to selected resources act there
+	// with the role's inbox and campaign permissions, not only read.
+	ActsInScope bool      `json:"acts_in_scope"`
 	MemberCount int       `json:"member_count"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -392,6 +406,9 @@ type RoleCreateParams struct {
 	Description string `json:"description,omitempty"`
 	Color       string `json:"color,omitempty"`
 	Permissions uint16 `json:"permissions"`
+	// ActsInScope lets a member restricted to selected resources act there
+	// with the role's inbox and campaign permissions, not only read.
+	ActsInScope bool `json:"acts_in_scope,omitempty"`
 }
 
 // RoleUpdateParams edits a custom role. Nil fields are left unchanged; edits
@@ -401,6 +418,9 @@ type RoleUpdateParams struct {
 	Description *string `json:"description,omitempty"`
 	Color       *string `json:"color,omitempty"`
 	Permissions *uint16 `json:"permissions,omitempty"`
+	// ActsInScope lets a member restricted to selected resources act there
+	// with the role's inbox and campaign permissions, not only read.
+	ActsInScope *bool `json:"acts_in_scope,omitempty"`
 }
 
 // Invitation is a pending invitation to join an organization. The invite token
@@ -461,6 +481,8 @@ type OrganizationCreateParams struct {
 type OrganizationUpdateParams struct {
 	Name *string `json:"name,omitempty"`
 	Slug *string `json:"slug,omitempty"`
+	// Timezone is an IANA name; an empty string clears it.
+	Timezone *string `json:"timezone,omitempty"`
 
 	PresenceShowOnline   *bool `json:"presence_show_online,omitempty"`
 	PresenceShowActivity *bool `json:"presence_show_activity,omitempty"`
@@ -473,9 +495,13 @@ type OrganizationUpdateParams struct {
 	// unsupported code answers 400.
 	AILanguage *string `json:"ai_language,omitempty"`
 
-	InboxAgentEnabled      *bool `json:"inbox_agent_enabled,omitempty"`
-	InboxAgentAllReplies   *bool `json:"inbox_agent_all_replies,omitempty"`
-	AssistantSharedHistory *bool `json:"assistant_shared_history,omitempty"`
+	InboxAgentEnabled    *bool `json:"inbox_agent_enabled,omitempty"`
+	InboxAgentAllReplies *bool `json:"inbox_agent_all_replies,omitempty"`
+	// InboxReplyRules are the replies the inbox agent may send by itself.
+	// Setting one needs unrestricted inbox and AI access, and contact access
+	// when it moves a deal; a pointer to a zero value turns them all off.
+	InboxReplyRules        *InboxReplyRules `json:"inbox_reply_rules,omitempty"`
+	AssistantSharedHistory *bool            `json:"assistant_shared_history,omitempty"`
 }
 
 // InviteMemberParams invites someone by email into one or more roles.
@@ -1371,4 +1397,25 @@ func (s *OrganizationService) UploadBrandLogo(ctx context.Context, file *FileUpl
 // manage-settings permission ([OrgPermManageSettings]).
 func (s *OrganizationService) DeleteBrandLogo(ctx context.Context, opts ...RequestOption) (*WorkspaceBrand, *Response, error) {
 	return deleteFor[WorkspaceBrand](ctx, s.client, "organization/brand/logo", opts)
+}
+
+// InboxReplyRules are fixed replies the inbox agent sends on its own to
+// interested campaign leads. Each non-empty reply is the exact text sent for
+// its kind of answer, up to 2,000 characters of plain text; an empty one sends
+// nothing. Automatic replies wait at least 30 seconds, during which
+// [UniboxService.DiscardAgentDraft] stops them.
+type InboxReplyRules struct {
+	// OtherConversations also answers outside campaigns.
+	OtherConversations bool `json:"other_conversations,omitempty"`
+	// Interested answers a lead who shows interest, Details one who asks for
+	// more, and Meeting one who wants to talk, followed by BookingURL.
+	Interested string `json:"interested,omitempty"`
+	Details    string `json:"details,omitempty"`
+	Meeting    string `json:"meeting,omitempty"`
+	// BookingURL is an https link. It goes with Meeting: set both or neither.
+	BookingURL string `json:"booking_url,omitempty"`
+	// PipelineID and StageID move the lead's deal to an open stage of a
+	// Warmbly pipeline. Set both or neither.
+	PipelineID *string `json:"pipeline_id,omitempty"`
+	StageID    *string `json:"stage_id,omitempty"`
 }

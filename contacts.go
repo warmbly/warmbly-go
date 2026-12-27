@@ -127,6 +127,17 @@ type Contact struct {
 	// "", "gmail", "outlook" or "other". Campaign ESP matching keys off it.
 	ESPProvider   string     `json:"esp_provider"`
 	ESPResolvedAt *time.Time `json:"esp_resolved_at,omitempty"`
+	// MailHost is who hosts the contact's inbox, for example
+	// "google_workspace" or "yahoo"; empty until it has been looked up.
+	MailHost string `json:"mail_host"`
+
+	// VerificationRequestedAt is set while a requested re-check waits to run;
+	// the verdict above stands until it lands.
+	VerificationRequestedAt *time.Time `json:"verification_requested_at,omitempty"`
+
+	// Outreach is the contact's engagement across every campaign. Only
+	// [ContactService.Search] fills it.
+	Outreach *ContactOutreach `json:"outreach,omitempty"`
 
 	// CampaignLead is the contact's state within a single campaign. It is
 	// populated only when a search filters by exactly one campaign.
@@ -161,6 +172,11 @@ const (
 	// toggle off). Re-verifying or marking it deliverable
 	// ([ContactService.RequestVerification]) puts it back in the queue.
 	LeadStatusUndeliverable = "undeliverable"
+	// LeadStatusPaused is a held lead; see [ContactCampaignProgress.Hold].
+	LeadStatusPaused = "paused"
+	// LeadStatusSkipped is an unfinished lead whose email provider one of the
+	// campaign's [ESPRules] skips.
+	LeadStatusSkipped = "skipped"
 )
 
 // Engagement filters accepted by [ContactSearchParams.Engagement]. Each is a
@@ -198,6 +214,17 @@ type ContactCampaignProgress struct {
 	// FailureReason is the sending worker's reason for the last failed send.
 	// Set only when Status is [LeadStatusFailed].
 	FailureReason string `json:"failure_reason,omitempty"`
+	// Sender is the mailbox address the lead's whole sequence sends from,
+	// fixed when its first email went out and empty until then.
+	Sender string `json:"sender,omitempty"`
+	// Hold is the per-lead pause, present only while it is live, whatever the
+	// Status. See [CampaignService.LeadHold].
+	Hold *LeadHold `json:"hold,omitempty"`
+	// CC is the contacts copied on every email to this lead.
+	CC []CampaignLeadCC `json:"cc,omitempty"`
+	// ExternalReply is the reply a member recorded by hand; see
+	// [CampaignService.RecordExternalReply].
+	ExternalReply *ExternalReply `json:"external_reply,omitempty"`
 }
 
 // ContactEngagement summarizes every email touchpoint recorded for a contact.
@@ -217,6 +244,9 @@ type ContactEngagement struct {
 	LastClickedAt *time.Time `json:"last_clicked_at,omitempty"`
 	LastRepliedAt *time.Time `json:"last_replied_at,omitempty"`
 	LastBouncedAt *time.Time `json:"last_bounced_at,omitempty"`
+	// ReadsOn is each client and device a person's opens came from, most
+	// recent first.
+	ReadsOn []ContactReadingOrigin `json:"reads_on,omitempty"`
 }
 
 // ContactSuppression records why a contact's address is suppressed. It is nil
@@ -267,6 +297,16 @@ type ContactVerificationDetail struct {
 	Decisive bool `json:"decisive"`
 	// Evidence lists the observations the score came from, newest first.
 	Evidence []ContactVerificationEvidence `json:"evidence"`
+	// Source and Provider say who produced the last check or verdict, and
+	// ProviderLabel is the verifier's display name.
+	Source        string `json:"source"`
+	Provider      string `json:"provider"`
+	ProviderLabel string `json:"provider_label,omitempty"`
+	// CheckStatus is what that check said before real mail was weighed in.
+	CheckStatus string     `json:"check_status"`
+	CheckedAt   *time.Time `json:"checked_at,omitempty"`
+	// RequestedAt is set while a requested re-check waits to run.
+	RequestedAt *time.Time `json:"requested_at,omitempty"`
 }
 
 // Where a contact first came from, returned in [ContactDetail.Source] and on
@@ -330,26 +370,33 @@ type ContactSentEmail struct {
 	StepID       *string `json:"step_id,omitempty"`
 	StepName     *string `json:"step_name,omitempty"`
 
-	OpenedAt  *time.Time `json:"opened_at,omitempty"`
-	ClickedAt *time.Time `json:"clicked_at,omitempty"`
-	RepliedAt *time.Time `json:"replied_at,omitempty"`
-	BouncedAt *time.Time `json:"bounced_at,omitempty"`
+	OpenedAt *time.Time `json:"opened_at,omitempty"`
+	// MachineOpenedAt is an automated fetch, such as a mail privacy proxy.
+	MachineOpenedAt *time.Time `json:"machine_opened_at,omitempty"`
+	ClickedAt       *time.Time `json:"clicked_at,omitempty"`
+	RepliedAt       *time.Time `json:"replied_at,omitempty"`
+	BouncedAt       *time.Time `json:"bounced_at,omitempty"`
 }
 
 // Timeline event types returned in [TimelineEvent.Type].
 const (
-	TimelineEmailSent          = "email_sent"
-	TimelineEmailOpened        = "email_opened"
-	TimelineEmailClicked       = "email_clicked"
-	TimelineEmailReplied       = "email_replied"
-	TimelineEmailBounced       = "email_bounced"
-	TimelineReplyReceived      = "reply_received"
-	TimelineDeliverability     = "deliverability"
-	TimelineSuppressed         = "suppressed"
-	TimelineNote               = "note"
-	TimelineMeetingBooked      = "meeting_booked"
-	TimelineMeetingRescheduled = "meeting_rescheduled"
-	TimelineMeetingCanceled    = "meeting_canceled"
+	TimelineEmailSent     = "email_sent"
+	TimelineEmailOpened   = "email_opened"
+	TimelineEmailClicked  = "email_clicked"
+	TimelineEmailReplied  = "email_replied"
+	TimelineEmailBounced  = "email_bounced"
+	TimelineReplyReceived = "reply_received"
+	// TimelineExternalReply is a reply a member recorded by hand, with the
+	// channel in Source, the member in SourceDetail and the note in Content;
+	// TimelineExternalReplyUndone is its undo.
+	TimelineExternalReply       = "external_reply"
+	TimelineExternalReplyUndone = "external_reply_undone"
+	TimelineDeliverability      = "deliverability"
+	TimelineSuppressed          = "suppressed"
+	TimelineNote                = "note"
+	TimelineMeetingBooked       = "meeting_booked"
+	TimelineMeetingRescheduled  = "meeting_rescheduled"
+	TimelineMeetingCanceled     = "meeting_canceled"
 
 	// Lifecycle events. TimelineContactCreated carries Source and
 	// SourceDetail; the campaign and category events carry the name as it was
@@ -401,7 +448,11 @@ type ContactLinkClick struct {
 // location is resolved from the source network; the address itself is never
 // stored. Every field is empty when unknown.
 type EngagementOrigin struct {
-	Client         string `json:"client,omitempty"`
+	Client string `json:"client,omitempty"`
+	// ClientType is the kind of client, for example a webmail or a mobile app.
+	ClientType string `json:"client_type,omitempty"`
+	// DeviceHidden means the client hides which device it ran on.
+	DeviceHidden   bool   `json:"device_hidden,omitempty"`
 	DeviceType     string `json:"device_type,omitempty"`
 	OS             string `json:"os,omitempty"`
 	Browser        string `json:"browser,omitempty"`
@@ -466,7 +517,10 @@ type TimelineEvent struct {
 	Subject *string `json:"subject,omitempty"`
 
 	Reason *string `json:"reason,omitempty"`
-	// Source is the suppression source on [TimelineSuppressed] events and the
+	// BounceCause is what a bounce was about, when it could be classified.
+	BounceCause *string `json:"bounce_cause,omitempty"`
+	// Source is the suppression source on [TimelineSuppressed] events, the
+	// channel on [TimelineExternalReply] events, and the
 	// first-touch ContactSource* value on [TimelineContactCreated] events.
 	Source   *string `json:"source,omitempty"`
 	Provider *string `json:"provider,omitempty"`
@@ -631,6 +685,12 @@ type CampaignLeadCounts struct {
 	Unsubscribed int `json:"unsubscribed"`
 	// Undeliverable leads were refused by address verification.
 	Undeliverable int `json:"undeliverable"`
+	// Paused leads are held; Skipped leads are on a provider the campaign's
+	// [ESPRules] skip.
+	Paused  int `json:"paused"`
+	Skipped int `json:"skipped"`
+	// Providers splits the leads by the family hosting their inbox.
+	Providers CampaignLeadProviderCounts `json:"providers"`
 
 	// Engagement totals matching the LeadEngagement* filters: leads sent at
 	// least one step, and of those the ones with a human open, a click, or a
@@ -695,11 +755,14 @@ type ContactSearchParams struct {
 	Subscribed   *bool    `json:"subscribed,omitempty"`
 	// VerificationStatus filters by verdict: one of the VerifyStatus*
 	// constants.
-	VerificationStatus string     `json:"verification_status,omitempty"`
-	CreatedAfter       *time.Time `json:"created_after,omitempty"`
-	CreatedBefore      *time.Time `json:"created_before,omitempty"`
-	UpdatedAfter       *time.Time `json:"updated_after,omitempty"`
-	UpdatedBefore      *time.Time `json:"updated_before,omitempty"`
+	VerificationStatus string `json:"verification_status,omitempty"`
+	// MailHosts matches contacts whose inbox host is any of these; "" matches
+	// contacts whose host has not been looked up yet.
+	MailHosts     []string   `json:"mail_hosts,omitempty"`
+	CreatedAfter  *time.Time `json:"created_after,omitempty"`
+	CreatedBefore *time.Time `json:"created_before,omitempty"`
+	UpdatedAfter  *time.Time `json:"updated_after,omitempty"`
+	UpdatedBefore *time.Time `json:"updated_before,omitempty"`
 	// SortBy names the column to order by, for example "first_name" or
 	// "campaign_count".
 	SortBy string `json:"sort_by,omitempty"`
@@ -781,8 +844,12 @@ type ContactInput struct {
 // Categories replaces the contact's categories wholesale, while AddCategories
 // and RemoveCategories adjust them incrementally. Use one form or the other.
 type ContactUpdateParams struct {
-	FirstName    *string           `json:"first_name,omitempty"`
-	LastName     *string           `json:"last_name,omitempty"`
+	FirstName *string `json:"first_name,omitempty"`
+	LastName  *string `json:"last_name,omitempty"`
+	// Email replaces the contact's address, which drops the verification
+	// verdict and delivery evidence of the old one. An address another contact
+	// holds fails with [ErrCodeContactEmailTaken].
+	Email        *string           `json:"email,omitempty"`
 	Company      *string           `json:"company,omitempty"`
 	Phone        *string           `json:"phone,omitempty"`
 	CustomFields map[string]string `json:"custom_fields,omitempty"`
@@ -819,14 +886,22 @@ type ContactFieldEdit struct {
 
 // ContactBulkUpdateParams edits many contacts at once.
 type ContactBulkUpdateParams struct {
-	// Contacts are the contact ids to edit, at most 1,000 per request.
-	Contacts []string `json:"contacts"`
+	// Contacts are the contact ids to edit, at most 10,000 per request.
+	Contacts []string `json:"contacts,omitempty"`
+	// All, Filters and Exclude select every contact a search matches, minus
+	// the excluded ids, instead of Contacts.
+	All     bool                 `json:"all,omitempty"`
+	Filters *ContactSearchParams `json:"filters,omitempty"`
+	Exclude []string             `json:"exclude,omitempty"`
 
-	AddCampaigns     []string           `json:"add_campaigns,omitempty"`
-	RemoveCampaigns  []string           `json:"remove_campaigns,omitempty"`
-	AddCategories    []string           `json:"add_categories,omitempty"`
-	RemoveCategories []string           `json:"remove_categories,omitempty"`
-	Fields           []ContactFieldEdit `json:"fields,omitempty"`
+	AddCampaigns    []string `json:"add_campaigns,omitempty"`
+	RemoveCampaigns []string `json:"remove_campaigns,omitempty"`
+	// SkipActiveInOtherCampaigns leaves out of AddCampaigns a contact whose
+	// sequence is still running in another campaign.
+	SkipActiveInOtherCampaigns bool               `json:"skip_active_in_other_campaigns,omitempty"`
+	AddCategories              []string           `json:"add_categories,omitempty"`
+	RemoveCategories           []string           `json:"remove_categories,omitempty"`
+	Fields                     []ContactFieldEdit `json:"fields,omitempty"`
 	// Subscribe sets the subscription flag on every listed contact.
 	Subscribe *bool `json:"subscribe,omitempty"`
 }
@@ -851,9 +926,14 @@ type ContactVerificationParams struct {
 	// Action is one of the VerificationAction* constants. Anything else is
 	// rejected with code "invalid_action".
 	Action string `json:"action"`
-	// Contacts are contact ids, at most 1,000 per request
+	// Contacts are contact ids, at most 10,000 per request
 	// ("too_many_contacts").
 	Contacts []string `json:"contacts,omitempty"`
+	// All, Filters and Exclude select every contact a search matches, minus
+	// the excluded ids, instead of Contacts.
+	All     bool                 `json:"all,omitempty"`
+	Filters *ContactSearchParams `json:"filters,omitempty"`
+	Exclude []string             `json:"exclude,omitempty"`
 	// CampaignID selects every lead of the campaign that verification refused
 	// (the [LeadStatusUndeliverable] ones), instead of or as well as Contacts.
 	CampaignID string `json:"campaign_id,omitempty"`
@@ -867,6 +947,12 @@ type ContactVerificationResult struct {
 	// Queued is true for [VerificationActionVerify]: the check runs in the
 	// background rather than in the request.
 	Queued bool `json:"queued"`
+	// Verifier and VerifierLabel name who runs a queued check. VerifierError
+	// says why a connected provider cannot be used, in which case the built-in
+	// check runs instead.
+	Verifier      string `json:"verifier,omitempty"`
+	VerifierLabel string `json:"verifier_label,omitempty"`
+	VerifierError string `json:"verifier_error,omitempty"`
 }
 
 // ContactVerificationOverview says who checks the workspace's addresses and how
@@ -978,6 +1064,9 @@ type ContactCampaignState struct {
 	// CC is the contacts copied on every email to this lead in this
 	// campaign. See [CampaignService.LeadCC].
 	CC []CampaignLeadCC `json:"cc"`
+	// ExternalReply is the reply a member recorded by hand, whose ID
+	// [CampaignService.UndoExternalReply] takes.
+	ExternalReply *ExternalReply `json:"external_reply,omitempty"`
 
 	// Next is nil once the flow has ended for the contact; EndedReason says
 	// why.
@@ -1247,10 +1336,12 @@ type ResearchRun struct {
 	Result         ResearchResult `json:"result"`
 	Error          string         `json:"error,omitempty"`
 	CreditsCharged int            `json:"credits_charged"`
-	ModelUsed      string         `json:"model_used"`
-	TokensUsed     int            `json:"tokens_used"`
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
+	// ChargedUSD is what the run cost the balance.
+	ChargedUSD float64   `json:"charged_usd"`
+	ModelUsed  string    `json:"model_used"`
+	TokensUsed int       `json:"tokens_used"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // ResearchResult is what a run found. Every signal and artifact carries a
@@ -1347,13 +1438,15 @@ func (s *ContactService) Create(ctx context.Context, contacts []ContactInput, op
 }
 
 // BulkUpdate edits many contacts at once and returns the updated records. It
-// takes at most 1,000 contacts per request and never creates contacts, so it
-// never raises contact.created.
+// takes at most 10,000 contact ids per request, or a search with
+// [ContactBulkUpdateParams.All], whose answer may leave the records out. It
+// never creates contacts, so it never raises contact.created.
 func (s *ContactService) BulkUpdate(ctx context.Context, params *ContactBulkUpdateParams, opts ...RequestOption) ([]Contact, *Response, error) {
 	return sendSlice[Contact](ctx, s.client.patch, "contacts", params, opts)
 }
 
-// BulkDelete permanently removes the given contacts, at most 1,000 per request.
+// BulkDelete permanently removes the given contacts, at most 10,000 per
+// request.
 func (s *ContactService) BulkDelete(ctx context.Context, ids []string, opts ...RequestOption) (*Response, error) {
 	return s.client.deleteBody(ctx, "contacts", ids, opts...)
 }
@@ -1583,4 +1676,42 @@ func (s *ContactService) BatchResearch(ctx context.Context, contactIDs []string,
 		return 0, resp, err
 	}
 	return out.Queued, resp, nil
+}
+
+// CampaignLeadProviderCounts splits a campaign's leads by inbox provider, as
+// ESP matching sees them.
+type CampaignLeadProviderCounts struct {
+	// Google and Microsoft count both consumer and business inboxes.
+	Google    int `json:"gmail"`
+	Microsoft int `json:"outlook"`
+	Other     int `json:"other"`
+	// Undetected leads have not had their provider looked up yet.
+	Undetected int `json:"undetected"`
+}
+
+// ContactOutreach is a contact's engagement across every campaign.
+type ContactOutreach struct {
+	Sent          int        `json:"sent"`
+	Opened        int        `json:"opened"`
+	Clicked       int        `json:"clicked"`
+	Replied       int        `json:"replied"`
+	Bounced       int        `json:"bounced"`
+	LastSentAt    *time.Time `json:"last_sent_at,omitempty"`
+	LastOpenedAt  *time.Time `json:"last_opened_at,omitempty"`
+	LastClickedAt *time.Time `json:"last_clicked_at,omitempty"`
+	LastRepliedAt *time.Time `json:"last_replied_at,omitempty"`
+	LastBouncedAt *time.Time `json:"last_bounced_at,omitempty"`
+}
+
+// ContactReadingOrigin is one client and device a contact reads mail on.
+type ContactReadingOrigin struct {
+	Client     string `json:"client,omitempty"`
+	ClientType string `json:"client_type,omitempty"`
+	// DeviceHidden means the client hides which device opened the mail.
+	DeviceHidden bool      `json:"device_hidden,omitempty"`
+	DeviceType   string    `json:"device_type,omitempty"`
+	OS           string    `json:"os,omitempty"`
+	Browser      string    `json:"browser,omitempty"`
+	Opens        int       `json:"opens"`
+	LastOpenedAt time.Time `json:"last_opened_at"`
 }

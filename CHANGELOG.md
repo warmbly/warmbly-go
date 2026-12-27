@@ -5,7 +5,7 @@ grouped by release and version numbers use semantic versioning.
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-12-20
+## [0.4.0] - 2026-12-27
 
 Reconciles the SDK with the current v1 API: social accounts on LinkedIn,
 Instagram, WhatsApp, Telegram and Facebook, the Premium pool warmup tier, the
@@ -15,9 +15,30 @@ and lead actions, team management over API keys, the GraphKit workspace
 connection, managed placement tests, campaign lead review, agencies, client reports, tool migrations, the
 Partnership mailbox connect API, the lead finder, inbox placement, CRM mode
 with Salesforce, Apollo and Clay, mailbox and contact imports, the reauth
-family, and the newer realtime events. Three changes are breaking.
+family, sender allocation and provider rules on campaigns, guarded writes,
+quoted replies, email and agent sign-in, and the newer realtime events. Four
+changes are breaking.
 
 ### Changed
+
+- **Breaking:** `AssistantService.Approve` takes the `toolCallID` it answers
+  (`PendingTool.ToolCallID`, or `AgentEvent.ToolCallID` on the approval event).
+  The server requires it, so every approval without it failed with a 400. A
+  call the session no longer waits on reports `ErrCodeApprovalNotPending`.
+- `PoolLinkStartParams` carries `RemoteOrganizationID`, which the server
+  requires to open a link.
+- Stopping a campaign takes `PermSendCampaigns` or `PermWriteCampaigns`.
+  Changing `CampaignUpdateParams.Status` to anything but paused or draft also
+  needs `PermSendCampaigns`.
+- `EmailService.List` also takes `PermReadUnibox`, which fills only each
+  mailbox's identity, signature and tags.
+- The inbox agent sends by itself only under `Organization.InboxReplyRules`;
+  the godoc no longer says it never does.
+- Contact bulk calls are documented with their 10,000-id limit.
+- `ColdRamp.DaysToFullCap` is -1 when no date is known.
+- `LoginParams.ReferralCode` is deprecated: current servers do not read it.
+- Gateway: the package documentation covers what an API key limited to some
+  mailboxes receives.
 
 - `BillingService.SetPremiumPool` takes a `*PremiumPoolSetParams` (`Size` and
   `ExpectedChargeCents`) instead of a bare size, because choosing or leaving
@@ -120,6 +141,24 @@ family, and the newer realtime events. Three changes are breaking.
 
 ### Fixed
 
+- `WarmupDomainPlacement.Domain` was always empty, because the server groups by
+  provider and sends `label`. `Label` carries it and `Domain` is deprecated.
+- Fields the server returned but the SDK dropped: `Sender`, `Hold` and `CC` on
+  `ContactCampaignProgress`; `Paused` and `Providers` on `CampaignLeadCounts`;
+  `Contact.MailHost`, `Outreach` and `VerificationRequestedAt`;
+  `ContactEngagement.ReadsOn`; the verifier fields on
+  `ContactVerificationDetail` and `ContactVerificationResult`;
+  `OutreachSettings.InboxTagging` and `ExternalWarmup`; the approval card on
+  `PendingTool` and `AgentEvent`; `ABAnalysis.Steps`; `OpenTrackedSent` and
+  `ClickTrackedSent` on the analytics totals; `Automated`, `AutomatedUnread`
+  and `Drafts` on `UniboxOverview`; `Subscription.Managed` and its details;
+  `AuthConfig.Brand`, `APIURL` and `GmailOAuthConnect`;
+  `Organization.Timezone` and `Category`; `Role.ActsInScope`; form triage;
+  `LeadSyncSource.SegmentIDs`; `LeadConfig.WebReader` and `WebSearch`;
+  `CreditContext`'s names and ids; `DomainAuthCheck.DKIMStatus`;
+  `Identity.AgencyID`; and the workspace ids on the pool link and cloud link
+  types.
+
 - `BillingService.PremiumPool` and `SetPremiumPool` ask for the current
   catalog (`?catalog=2`). Without it the server reports nothing for sale.
 - `UniboxListParams.Unseen` set to false asked for nothing; it now asks for
@@ -142,6 +181,73 @@ family, and the newer realtime events. Three changes are breaking.
   reads `file`, so every upload failed.
 
 ### Added
+
+- Sender allocation: `Priority`, `AllocationMode`, `AllocationWeight` and
+  `ReservedSlots` on `Campaign`, and `SenderAllocation` on the create, update
+  and estimate params. `CampaignService.SenderCapacity` forecasts how shared
+  mailboxes split today between campaigns and previews a change, and
+  `SocialService.Capacity` does so for a social account.
+- `Campaign.ESPRules` (`ESPRules`, `ESPRule`, the `ESPRule*` and `ESPFamily*`
+  constants) to skip, cap or pick senders for one recipient provider, with
+  `LeadStatusSkipped`, `CampaignLeadCounts.Skipped`,
+  `CampaignLeadSupply.WaitingOnProviderLimit` and `SendCodeProviderSkipped`.
+- `ExcludeContacted` and `MaxPerCompany` on campaigns, and
+  `StepInput.Variants` for A/B arms on a seeded step.
+- External replies: `CampaignService.RecordExternalReply`,
+  `BulkRecordExternalReplies` and `UndoExternalReply`,
+  `ContactCampaignState.ExternalReply`,
+  `CampaignAnalyticsTotals.ExternalReplies` and `TotalResponses`, and the
+  `TimelineExternalReply` events.
+- Guarded writes that refuse when the record changed since it was read:
+  `CampaignService.EffectiveLeadHold`, `BulkLeadHolds`, `ResumeLeadIfHeld`,
+  `BulkResumeLeadsWith`, `CampaignLeadPauseParams.OnlyIfUnheld` and
+  `CampaignLeadBulkHoldParams.ExpectedHolds`;
+  `CampaignService.LinkInitialSegments`;
+  `TestEmailParams.ExpectedAttachmentIDs`;
+  `ContactService.SaveImportDraftIf` and `StartImportIf`;
+  `AutomationTestParams.ExpectedUpdatedAt`; and
+  `UniboxService.ApproveReviewedAgentDraft`.
+- `TemplatePreviewParams.SavedCopy`, and `SavedCopy`, `VariantID`, `Missing`
+  and `HTMLFindings` on `TemplatePreviewResult`.
+- Unibox: `UniboxService.ReplyHistory`, `Peek`, `MarkThreadsSeen` and
+  `SnoozeMany`; `ForwardMessageID`, `QuoteMessageID` and `QuoteHistoryIDs` on
+  `UniboxReplyParams`; `UniboxListParams.CampaignID` and
+  `UniboxThread.CampaignID`; the thread-row fields `AnswersMailboxID`,
+  `SentCopy`, `ReplyParentID` and `ExcludeFromReply` on `UniboxMessage`; and
+  `BodyHTML` on compose drafts.
+- `Organization.InboxReplyRules` (`InboxReplyRules`) and
+  `AgentDraft.AutomaticReply`.
+- `AssistantService.Autonomy` and `SetAutonomy` (`AgentPolicy`) for what AI
+  agents may do without asking, `AgentTool.Risk` and `Execution`,
+  `AgentEventToolSecret`, `SkillService.Builtins`, and the MCP `SearchTool`.
+- Email sign-in: `AuthService.StartEmailSignIn` and `VerifyEmailSignIn`, with
+  `AuthConfig.EmailSignIn`. Agent sign-in: `StartAgentSignIn` and
+  `VerifyAgentSignIn`, with `PermAgentSignIn`. `ResetPasswordConfirmWith`,
+  `LoginParams.Acquisition` and `CLIAuthRequest.GrantedScopes`.
+- Warmup days when connecting mailboxes: `WarmupDays` on `SMTPIMAPParams`,
+  `ConnectSMTPIMAPParams`, `MailboxImportSettings` and
+  `MailboxOAuthStartParams` (`EmailService.StartOAuthWith`),
+  `MailboxImportSettings.UpdateExistingWarmupDays` and
+  `ViewMailboxWarmupDays`.
+- `EmailService.ReapproveMicrosoftGrant` and `DomainGrant.CoversTenant`,
+  `VendorLinkCompleteParams.AutoAdd`, and the link session ids on
+  `VendorLinkStart` and `SocialLinkStart`.
+- `SocialService.ResumeInvites` with `SocialAccount.InvitePause`, and the
+  accounts a plan includes: `SocialPrice.IncludedAccounts`, and `Included` on
+  `SocialAccountBilling` and `SocialConnectQuote`.
+- Store: `StoreStatus.MailboxRenewalWithoutAutoReload` and
+  `NextBundleUnavailable`, and `StoreNextBundle.AutoReloadEnabled`.
+- Selecting by search: `All`, `Filters` and `Exclude` on
+  `ContactBulkUpdateParams` and `ContactVerificationParams`, and
+  `SegmentService.SetMembersOf`. `ContactSearchParams.MailHosts`,
+  `ContactUpdateParams.Email` and
+  `ContactBulkUpdateParams.SkipActiveInOtherCampaigns`.
+- `SendLifecycleState.AdvisorCap` and `AdvisorReason`,
+  `SuppressionAddResult.Unchanged`, and the dollar limits on
+  `CreditSettingsParams`.
+- The remaining error codes the server answers, in `errors_codes.go`: the
+  guarded write, sign-in, placement, CRM, Salesforce, Apollo, lead finder,
+  invitation, suspension, cloud link and pool link refusals.
 
 - Bulk campaign actions: `CampaignService.BulkStart`, `BulkStop` and
   `BulkDelete` (`CampaignBulkParams`, up to 100 campaigns), and
